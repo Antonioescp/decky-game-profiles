@@ -9,6 +9,9 @@ import type { BatteryPoint } from "./types";
 const WIDTH = 280;
 const PLOT_HEIGHT = 56;
 const PAD_TOP = 12; // room for profile labels
+// Room under the baseline: the bottom axis label and the end-value label are
+// centred on their line and would otherwise be clipped by the viewBox.
+const PAD_BOTTOM = 8;
 const PAD_LEFT = 26; // y labels
 const PAD_RIGHT = 40; // end-value label
 const LINE = "#1a9fff"; // Steam blue; validated vs the dark QAM surface
@@ -76,7 +79,7 @@ function Chart({
   const values = points.map(series.value).filter((value): value is number => value !== null);
   if (!values.length) return null;
   const [low, high] = series.domain(values);
-  const height = PAD_TOP + PLOT_HEIGHT;
+  const height = PAD_TOP + PLOT_HEIGHT + PAD_BOTTOM;
   const x = (t: number) => scaleX(t, start, end);
   const y = (value: number) => PAD_TOP + (1 - (value - low) / (high - low || 1)) * PLOT_HEIGHT;
   const last = [...points].reverse().find((point) => series.value(point) !== null)!;
