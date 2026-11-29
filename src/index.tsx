@@ -11,7 +11,7 @@ import {
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { FaBatteryHalf, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
+import { FaBatteryHalf, FaCheckCircle, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
 import { controller } from "./controller";
 import { MODE_LABELS, MODES, type ApplyNote, type Mode, type Profile, type ProfilesData } from "./types";
 
@@ -83,33 +83,53 @@ function NoteChip({ note }: { note: ApplyNote }) {
   );
 }
 
-/** Shown when a profile with LSFG on cannot work for the running game. */
-function LsfgWarning() {
+function Banner({ tone, icon, children }: { tone: "ok" | "warn"; icon: ReactNode; children: ReactNode }) {
+  const rgb = tone === "ok" ? "89, 191, 64" : "255, 193, 7";
+  return (
+    <PanelSectionRow>
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          padding: 8,
+          margin: "4px 0",
+          borderRadius: 4,
+          fontSize: 12,
+          lineHeight: 1.4,
+          background: `rgba(${rgb}, 0.12)`,
+          border: `1px solid rgba(${rgb}, 0.5)`,
+          color: tone === "ok" ? "#8fdc7a" : "#ffd54f",
+        }}
+      >
+        <div style={{ flexShrink: 0, marginTop: 2, display: "flex" }}>{icon}</div>
+        <div>{children}</div>
+      </div>
+    </PanelSectionRow>
+  );
+}
+
+/**
+ * LSFG readiness for the running game, for profiles with LSFG on: a warning
+ * with the problem (and a fix when possible), or a confirmation when every
+ * check passed. Nothing while the state is unknown.
+ */
+function LsfgStatus() {
   const state = useController();
   const [fixing, setFixing] = useState(false);
   const check = state.lsfgCheck;
-  if (!check?.problem || check.appid !== (state.gameId || "default")) return null;
+  if (!check || check.appid !== (state.gameId || "default")) return null;
+  if (!check.problem) {
+    return check.ready ? (
+      <Banner tone="ok" icon={<FaCheckCircle />}>
+        LSFG listo: lsfg-vk, Lossless.dll y la opción de lanzamiento están configurados.
+      </Banner>
+    ) : null;
+  }
   return (
     <>
-      <PanelSectionRow>
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: 8,
-            margin: "4px 0",
-            borderRadius: 4,
-            fontSize: 12,
-            lineHeight: 1.4,
-            background: "rgba(255, 193, 7, 0.12)",
-            border: "1px solid rgba(255, 193, 7, 0.5)",
-            color: "#ffd54f",
-          }}
-        >
-          <FaExclamationTriangle style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>LSFG no funcionará: {check.problem}</div>
-        </div>
-      </PanelSectionRow>
+      <Banner tone="warn" icon={<FaExclamationTriangle />}>
+        LSFG no funcionará: {check.problem}
+      </Banner>
       {check.fixable && (
         <PanelSectionRow>
           <ButtonItem
@@ -160,7 +180,7 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
           )}
         </div>
       </PanelSectionRow>
-      {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgWarning />}
+      {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgStatus />}
     </PanelSection>
   );
 }
@@ -182,6 +202,7 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
     <PanelSection title="Perfil">
       <PanelSectionRow>
         <DropdownItem
+          layout="below"
           label={inGame ? `Para este juego en ${MODE_LABELS[mode]}` : `Predeterminado en ${MODE_LABELS[mode]}`}
           description={
             inGame
@@ -262,6 +283,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
     <PanelSection title="Editar perfil">
       <PanelSectionRow>
         <DropdownItem
+          layout="below"
           label="Perfil"
           description={`${isActive ? "Activo ahora: los cambios se aplican al momento. " : ""}${profileUsage(data, profile.id)}`}
           rgOptions={data.profiles.map((item) => ({
@@ -349,7 +371,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
       </PanelSectionRow>
       {profile.lsfg.enabled && (
         <>
-          {!isActive && <LsfgWarning />}
+          {!isActive && <LsfgStatus />}
           <PanelSectionRow>
             <DropdownItem
               label="Multiplicador"
@@ -434,6 +456,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
       {MODES.map((target) => (
         <PanelSectionRow key={target}>
           <DropdownItem
+            layout="below"
             label={MODE_LABELS[target]}
             icon={MODE_ICONS[target]}
             description={target === mode ? "Modo actual" : undefined}

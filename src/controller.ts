@@ -424,8 +424,8 @@ class Controller {
    */
   async refreshLsfgCheck(): Promise<LsfgCheck> {
     const appid = this.currentGameId();
-    const result = (problem: string | null, fixable = false): LsfgCheck => {
-      const check = { appid, problem, fixable };
+    const result = (problem: string | null, fixable = false, ready = false): LsfgCheck => {
+      const check = { appid, problem, fixable, ready };
       if (this.currentGameId() === appid) this.set({ lsfgCheck: check });
       return check;
     };
@@ -445,7 +445,7 @@ class Controller {
       if (!LSFG_LAUNCH_RE.test(options)) {
         return result("Este juego no tiene ~/lsfg %command% en sus opciones de lanzamiento.", true);
       }
-      return result(null);
+      return result(null, false, true);
     } catch (error) {
       this.log(`lsfg check failed: ${error}`, "warning");
       return result(null);

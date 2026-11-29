@@ -83,11 +83,13 @@ export interface ControllerState {
 
 /**
  * Whether Lossless Scaling can work for the running game. `problem` is null
- * when everything is in place; `fixable` means the launch option is missing
- * and the plugin can add it.
+ * when nothing is known to be wrong; `fixable` means the launch option is
+ * missing and the plugin can add it; `ready` means every check passed for a
+ * running game, launch option included.
  */
 export interface LsfgCheck {
   appid: string;
   problem: string | null;
   fixable: boolean;
+  ready: boolean;
 }
