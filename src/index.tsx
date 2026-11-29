@@ -845,6 +845,15 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             }}
           />
         </PanelSectionRow>
+        {(profile.tdp < state.tdpLimits.min || profile.tdp > state.tdpLimits.max) && (
+          <Banner tone="warn" icon={<FaExclamationTriangle />}>
+            {t("Este perfil tiene {tdp} W, fuera del rango del dispositivo ({min}–{max} W): se aplica {applied} W.", {
+              tdp: profile.tdp,
+              ...state.tdpLimits,
+              applied: Math.min(state.tdpLimits.max, Math.max(state.tdpLimits.min, profile.tdp)),
+            })}
+          </Banner>
+        )}
         {expert ? (
           <SdtdpOptions profile={profile} patch={patch} />
         ) : (

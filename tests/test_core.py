@@ -232,12 +232,23 @@ class IntegrationTests(unittest.TestCase):
 class TdpLimitsTest(unittest.TestCase):
     def test_steam_deck_capped_at_20(self):
         for name in ("Jupiter", "Galileo"):
-            self.assertEqual(limits.tdp_limits(name)["max"], 20)
+            self.assertEqual(limits.tdp_limits(name, firmware=False)["max"], 20)
 
     def test_other_handheld_allows_40(self):
-        result = limits.tdp_limits("ROG ALLY X")
+        result = limits.tdp_limits("ROG ALLY X", firmware=False)
         self.assertEqual(result["max"], 40)
         self.assertEqual(result["min"], 4)
+
+    def test_firmware_range_wins(self):
+        result = limits.tdp_limits("RC71L", firmware=(7, 30))
+        self.assertEqual((result["min"], result["max"], result["firmware"]), (7, 30, True))
+        with tempfile.TemporaryDirectory() as directory:
+            attribute = Path(directory) / "asus-armoury" / "attributes" / "ppt_pl1_spl"
+            attribute.mkdir(parents=True)
+            (attribute / "min_value").write_text("7\n")
+            (attribute / "max_value").write_text("30\n")
+            self.assertEqual(limits.firmware_limits(f"{directory}/*/attributes/ppt_pl1_spl"), (7, 30))
+            self.assertIsNone(limits.firmware_limits(f"{directory}/none/*"))
 
 
 class BatteryTests(unittest.TestCase):

@@ -79,6 +79,9 @@ const EN: Record<string, string> = {
   // Apply notes and toasts
   "FSR sin cambios (perfil sin TDP)": "FSR unchanged (profile without TDP)",
   "límite {max}W": "limit {max}W",
+  "mínimo {min}W": "minimum {min}W",
+  "Este perfil tiene {tdp} W, fuera del rango del dispositivo ({min}–{max} W): se aplica {applied} W.":
+    "This profile has {tdp} W, outside the device range ({min}–{max} W): {applied} W is applied.",
   "SimpleDeckyTDP fuerza el máximo en AC": "SimpleDeckyTDP forces the maximum on AC",
   avanzado: "advanced",
   "SimpleDeckyTDP no responde": "SimpleDeckyTDP is not responding",

@@ -158,7 +158,8 @@ class Controller {
   async init() {
     const modeListener = addEventListener<[ModeState]>("game_profiles_mode", (mode) => {
       this.set({ mode });
-      this.requestApply("mode");
+      // The firmware's TDP range can depend on the power source.
+      this.refreshTdpLimits().finally(() => this.requestApply("mode"));
     });
     this.cleanups.push(() => removeEventListener("game_profiles_mode", modeListener));
 
@@ -624,7 +625,8 @@ class Controller {
   ): Promise<string> {
     const { min, max } = this.state.tdpLimits;
     const safeTdp = Math.min(max, Math.max(min, Math.round(tdp)));
-    const limited = safeTdp !== tdp ? ` (${t("límite {max}W", { max })})` : "";
+    const limited =
+      safeTdp > tdp ? ` (${t("mínimo {min}W", { min })})` : safeTdp < tdp ? ` (${t("límite {max}W", { max })})` : "";
     const done = (extra = "") => `TDP ${safeTdp}W${limited}${extra}`;
 
     // SimpleDeckyTDP re-applies the profile of its active game id every poll
