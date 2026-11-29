@@ -1,3 +1,5 @@
+import type { CompatResult } from "./compat";
+
 export type Mode = "battery" | "ac" | "docked";
 
 export const MODES: Mode[] = ["battery", "ac", "docked"];
@@ -82,6 +84,8 @@ export interface ControllerState {
   editor: EditorState;
   /** Time window of the battery chart, in seconds. */
   chartSeconds: number;
+  /** Last compatibility check of Decky Loader and the integrated plugins. */
+  compat: CompatResult[];
 }
 
 /**

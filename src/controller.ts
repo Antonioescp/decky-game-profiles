@@ -18,6 +18,7 @@ import type {
   ProfilesData,
 } from "./types";
 import { MODE_LABELS } from "./types";
+import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
 
 const getData = callable<[], ProfilesData>("get_data");
 const saveData = callable<[ProfilesData], ProfilesData>("save_data");
@@ -37,7 +38,9 @@ function deckyBackend(): { call: (route: string, ...args: any[]) => Promise<any>
 }
 const callPluginMethod = (pluginName: string, method: string, ...args: any[]) =>
   deckyBackend().call("loader/call_plugin_method", pluginName, method, ...args);
-const getPlugins = (): Promise<Array<{ name: string }>> => deckyBackend().call("loader/get_plugins");
+const getPlugins = (): Promise<Array<{ name: string; version?: string; disabled?: boolean }>> =>
+  deckyBackend().call("loader/get_plugins");
+const getLoaderVersion = callable<[], string | null>("get_loader_version");
 const backendLog = callable<[string, string], void>("log");
 const setBatteryContext = callable<[string, string, string, string], void>("set_battery_context");
 const getBattery = callable<[string | null], BatterySummary | null>("get_battery");
@@ -109,6 +112,7 @@ class Controller {
     lsfgCheck: null,
     editor: { open: false, profileId: null },
     chartSeconds: 3600,
+    compat: [],
     busy: false,
     tdpLimits: { min: 4, max: 40 },
   };
@@ -164,6 +168,8 @@ class Controller {
       const [data, mode] = await Promise.all([getData(), getState()]);
       this.set({ data, mode, gameId: this.currentGameId(), gameName: this.currentGameName() });
       await this.refreshTdpLimits();
+      // Before the first apply, so an incompatible integration is skipped.
+      await this.refreshCompat();
       this.requestApply("load");
       this.refreshLsfgCheck();
     } catch (error) {
@@ -239,6 +245,84 @@ class Controller {
       this.settingsTimer = null;
       this.requestApply(reason);
     }, delay);
+  }
+
+  // ---- compatibility ----------------------------------------------------
+
+  private compatible(id: CompatId) {
+    return usable(this.state.compat.find((result) => result.id === id));
+  }
+
+  private skipped(id: CompatId, label: string) {
+    const result = this.state.compat.find((item) => item.id === id);
+    return `${label} omitido: ${result?.name} ${result?.version ?? ""} no compatible`.replace(/\s+/g, " ");
+  }
+
+  /**
+   * Check Decky Loader, SimpleDeckyTDP and decky-lsfg-vk: version against
+   * the supported range, plus read-only API probes. Never throws.
+   */
+  async refreshCompat(): Promise<CompatResult[]> {
+    const results: CompatResult[] = [];
+
+    // Decky Loader: the router this plugin needs, and its version.
+    let plugins: Array<{ name: string; version?: string; disabled?: boolean }> = [];
+    let loaderProbe: string | null = "";
+    try {
+      plugins = (await getPlugins()) || [];
+    } catch (error) {
+      loaderProbe = `loader/get_plugins falló (${error})`;
+    }
+    if (!(window as any).DeckyBackend?.call) loaderProbe = "falta window.DeckyBackend";
+    let loaderVersion: string | null = null;
+    try {
+      loaderVersion = await getLoaderVersion();
+    } catch {
+      loaderVersion = null;
+    }
+    results.push(evaluate(RULES.loader, loaderVersion, true, loaderProbe));
+
+    const find = (match: (lower: string) => boolean) =>
+      plugins.find((plugin) => !plugin.disabled && match(String(plugin.name || "").toLowerCase()));
+
+    // SimpleDeckyTDP: get_settings must return its settings object.
+    const tdp = find((name) => name.includes("simpledeckytdp") || name === "simple decky tdp");
+    let tdpProbe: string | null = null;
+    if (tdp) {
+      const settings = await this.callOther(["tdp"], "get_settings");
+      const value = settings.result as any;
+      if (!settings.ok) tdpProbe = null;
+      else if (!value || typeof value !== "object") tdpProbe = "get_settings no devuelve ajustes";
+      else if (value.tdpProfiles !== undefined && (typeof value.tdpProfiles !== "object" || value.tdpProfiles === null)) {
+        tdpProbe = "tdpProfiles tiene otro formato";
+      } else tdpProbe = "";
+    }
+    results.push(evaluate(RULES.tdp, tdp?.version ?? null, Boolean(tdp), tdpProbe));
+
+    // decky-lsfg-vk: named profiles and a config with the fields we write.
+    const lsfg = find((name) => name.includes("lsfg") || name.includes("lossless"));
+    let lsfgProbe: string | null = null;
+    if (lsfg) {
+      const [profiles, config] = await Promise.all([
+        this.callOther(["lsfg", "lossless"], "get_profiles"),
+        this.callOther(["lsfg", "lossless"], "get_lsfg_config"),
+      ]);
+      const profilesValue = profiles.result as any;
+      const configValue = (config.result as any)?.config;
+      if (!profiles.ok && !config.ok) lsfgProbe = null;
+      else if (!profiles.ok || !profilesValue?.success || typeof profilesValue.current_profile !== "string") {
+        lsfgProbe = "sin perfiles con nombre (get_profiles)";
+      } else if (!config.ok || typeof configValue?.multiplier !== "number" || typeof configValue?.flow_scale !== "number") {
+        lsfgProbe = "get_lsfg_config sin multiplier / flow_scale";
+      } else lsfgProbe = "";
+    }
+    results.push(evaluate(RULES.lsfg, lsfg?.version ?? null, Boolean(lsfg), lsfgProbe));
+
+    for (const result of results) {
+      if (result.status === "incompatible") this.log(`${result.name} ${result.version}: ${result.message}`, "warning");
+    }
+    this.set({ compat: results });
+    return results;
   }
 
   private async otherPluginNames(): Promise<string[]> {
@@ -329,7 +413,7 @@ class Controller {
     try {
       // 1. TDP: prefer SimpleDeckyTDP's RPC, fall back to its settings file.
       try {
-        notes.push(await this.applyTdp(appid, profile.tdp, mode.ac));
+        notes.push(this.compatible("tdp") ? await this.applyTdp(appid, profile.tdp, mode.ac) : this.skipped("tdp", "TDP"));
       } catch (error) {
         notes.push(`TDP error: ${error}`);
       }
@@ -339,7 +423,7 @@ class Controller {
       //    `~/lsfg %command%` launch wrapper, so the running game's settings
       //    are written there. Multiplier 1 means frame generation off.
       try {
-        notes.push(await this.applyLsfg(profile));
+        notes.push(this.compatible("lsfg") ? await this.applyLsfg(profile) : this.skipped("lsfg", "LSFG"));
       } catch (error) {
         notes.push(`LSFG error: ${error}`);
       }

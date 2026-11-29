@@ -71,6 +71,23 @@ En el directorio de ajustes del plugin:
 - `battery_stats.json`: los acumulados que muestra el panel.
 - `battery_log.csv`: cada muestra (hora, juego, perfil, estado, %, W, Wh) para analizarla fuera; rota a `battery_log.1.csv` al pasar de 5 MB.
 
+## Compatibilidad
+
+Al cargar (y con **Ajustes → Compatibilidad → Volver a comprobar**) el plugin revisa Decky Loader, SimpleDeckyTDP y decky-lsfg-vk: la versión frente al rango soportado y, además, llamadas de solo lectura que confirman la API que usa (`get_settings`; `get_profiles` + `get_lsfg_config`). Así también detecta un fork o una versión con cambios incompatibles aunque el número parezca bueno.
+
+| Componente | Soportado | Probado con |
+|---|---|---|
+| Decky Loader | 3.x | 3.3.1 |
+| SimpleDeckyTDP | 1.x | 1.0.7 |
+| decky-lsfg-vk | 0.12.x (perfiles con nombre) | 0.12.2 |
+
+- **Compatible**: dentro del rango y la API responde como se espera.
+- **No probada**: versión más nueva que el rango, pero la API responde bien; se sigue aplicando.
+- **Incompatible**: versión más antigua o API inesperada. Esa parte del perfil **se omite** (para no escribir en un formato que no entiende) y aparece un aviso arriba del panel.
+- **No disponible**: no instalado o no responde; se aplica lo que se pueda (p. ej. el *fallback* del archivo de SimpleDeckyTDP).
+
+Los rangos están en `src/compat.ts`.
+
 ## Requisitos
 
 - Decky Loader con API v1.

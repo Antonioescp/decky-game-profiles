@@ -13,8 +13,18 @@ import {
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { FaBatteryHalf, FaCheckCircle, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
+import {
+  FaBatteryHalf,
+  FaCheckCircle,
+  FaExclamationTriangle,
+  FaGamepad,
+  FaMinusCircle,
+  FaPlug,
+  FaTimesCircle,
+  FaTv,
+} from "react-icons/fa";
 import { BatteryChart } from "./BatteryChart";
+import type { CompatResult } from "./compat";
 import { controller } from "./controller";
 import {
   MODE_LABELS,
@@ -191,6 +201,80 @@ function GameIcon({ appid }: { appid: string | null }) {
   );
 }
 
+const COMPAT_LOOK: Record<CompatResult["status"], { icon: ReactNode; color: string; label: string }> = {
+  ok: { icon: <FaCheckCircle />, color: "#59bf40", label: "Compatible" },
+  untested: { icon: <FaExclamationTriangle />, color: "#ffc107", label: "No probada" },
+  incompatible: { icon: <FaTimesCircle />, color: "#ff6b6b", label: "Incompatible" },
+  missing: { icon: <FaMinusCircle />, color: "#9aa4b1", label: "No disponible" },
+};
+
+/** One dependency: icon + label carry the status (never colour alone). */
+function CompatRow({ result }: { result: CompatResult }) {
+  const look = COMPAT_LOOK[result.status];
+  return (
+    <PanelSectionRow>
+      <div style={{ display: "flex", gap: 8, padding: "6px 0" }}>
+        <div style={{ color: look.color, display: "flex", paddingTop: 2, flexShrink: 0 }}>{look.icon}</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 13 }}>
+            {result.name}
+            {result.version && <span style={hint}> · {result.version}</span>}
+            <span style={{ ...hint, color: look.color, opacity: 1 }}> · {look.label}</span>
+          </div>
+          <div style={hint}>{result.message}</div>
+        </div>
+      </div>
+    </PanelSectionRow>
+  );
+}
+
+function CompatSection() {
+  const state = useController();
+  const [checking, setChecking] = useState(false);
+  return (
+    <>
+      <SectionLabel>Compatibilidad</SectionLabel>
+      {state.compat.length ? (
+        state.compat.map((result) => <CompatRow key={result.id} result={result} />)
+      ) : (
+        <PanelSectionRow>
+          <div style={hint}>Comprobando…</div>
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          disabled={checking}
+          onClick={async () => {
+            setChecking(true);
+            try {
+              await controller.refreshCompat();
+            } finally {
+              setChecking(false);
+            }
+          }}
+        >
+          {checking ? "Comprobando…" : "Volver a comprobar"}
+        </ButtonItem>
+      </PanelSectionRow>
+    </>
+  );
+}
+
+/** Top-of-panel warning when an integration is skipped for compatibility. */
+function CompatAlert() {
+  const state = useController();
+  const broken = state.compat.filter((result) => result.status === "incompatible");
+  if (!broken.length) return null;
+  return (
+    <Banner tone="warn" icon={<FaExclamationTriangle />}>
+      {broken.map((result) => `${result.name} ${result.version ?? ""}`.trim()).join(", ")}{" "}
+      {broken.length === 1 ? "no es compatible" : "no son compatibles"}: esa parte de los perfiles no se aplica. Detalles
+      en Ajustes → Compatibilidad.
+    </Banner>
+  );
+}
+
 function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   return (
@@ -221,6 +305,7 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </div>
       </PanelSectionRow>
       {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgStatus />}
+      <CompatAlert />
     </PanelSection>
   );
 }
@@ -797,6 +882,7 @@ function Content() {
             onChange={(enabled) => controller.setBatteryLog(enabled)}
           />
         </PanelSectionRow>
+        <CompatSection />
       </PanelSection>
     </>
   );

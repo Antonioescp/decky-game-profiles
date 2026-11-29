@@ -7,6 +7,7 @@ Loader's `call_plugin_method` bridge.
 """
 
 import asyncio
+import os
 import sys
 
 import decky
@@ -64,6 +65,18 @@ class Plugin:
         snapshot = self.watcher.snapshot()
         snapshot["profiles"] = store.load()
         return snapshot
+
+    async def get_loader_version(self):
+        """Decky Loader version, e.g. "v3.3.1"; None when unknown."""
+        version = getattr(decky, "DECKY_VERSION", None)
+        if version:
+            return str(version)
+        path = os.path.join(getattr(decky, "DECKY_HOME", ""), "services", ".loader.version")
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                return handle.read().strip() or None
+        except OSError:
+            return None
 
     async def get_tdp_limits(self):
         return limits.tdp_limits()
