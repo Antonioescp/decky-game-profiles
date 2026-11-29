@@ -12,11 +12,14 @@ import type {
   ApplyNote,
   BatteryPoint,
   BatterySummary,
+  DeviceInfo,
   LsfgCheck,
   ModeState,
   Profile,
   ProfilesData,
   SdtdpSettings,
+  SharedProfile,
+  ShareResult,
   TdpCapabilities,
   TdpLimits,
   ViewMode,
@@ -53,6 +56,19 @@ const setBatteryContext = callable<[string, string, string, string], void>("set_
 const getBattery = callable<[string | null], BatterySummary | null>("get_battery");
 const getBatteryHistory = callable<[number], BatteryPoint[]>("get_battery_history");
 const resetBatteryStats = callable<[string | null], boolean>("reset_battery_stats");
+const exportProfileBackend = callable<
+  [string, string | null, string | null, string],
+  ShareResult<{ share: SharedProfile; code: string }>
+>("export_profile");
+const saveShareFileBackend = callable<[string, string | null, string | null, string], ShareResult<{ path: string }>>(
+  "save_share_file",
+);
+const decodeShareBackend = callable<[string], ShareResult<{ share: SharedProfile }>>("decode_share");
+const listShareFilesBackend = callable<
+  [],
+  { dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> }
+>("list_share_files");
+const getDevice = callable<[], DeviceInfo>("get_device");
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
@@ -952,6 +968,63 @@ class Controller {
   }
 
   /** New global profile for `mode`, or a copy of `sourceId` (same scope) when given. */
+  // ---- shared profiles ------------------------------------------------
+
+  private device: Promise<DeviceInfo | null> | null = null;
+
+  /** This handheld, as a share names it; fetched once. */
+  deviceInfo(): Promise<DeviceInfo | null> {
+    if (!this.device) this.device = getDevice().catch(() => (this.device = null));
+    return this.device;
+  }
+
+  /** The running game's appid, or null outside a game. */
+  private runningGame() {
+    const appid = this.state.gameId;
+    return appid && appid !== "default" ? appid : null;
+  }
+
+  exportProfile(profileId: string, notes = "") {
+    return exportProfileBackend(profileId, this.runningGame(), this.state.gameName, notes);
+  }
+
+  saveShareFile(profileId: string, notes = "") {
+    return saveShareFileBackend(profileId, this.runningGame(), this.state.gameName, notes);
+  }
+
+  decodeShare(text: string) {
+    return decodeShareBackend(text);
+  }
+
+  listShareFiles() {
+    return listShareFilesBackend();
+  }
+
+  /**
+   * Add a shared profile. `scope` makes it exclusive to that game (null:
+   * global); `assignTo` also uses it for that game in the modes it declares.
+   */
+  async importShare(share: SharedProfile, scope: string | null, assignTo: string | null) {
+    const data = this.state.data;
+    if (!data) return null;
+    const profile: Profile = { ...structuredClone(share.profile), id: makeId() };
+    if (scope) profile.gameId = scope;
+    const games = { ...data.games };
+    for (const appid of new Set([scope, assignTo].filter(Boolean) as string[])) {
+      const name = (share.game?.appid === appid && share.game.name) || (appid === this.runningGame() && this.state.gameName) || appid;
+      const existing: GameEntry = games[appid] || { name, byMode: {} };
+      const byMode = { ...existing.byMode };
+      if (appid === assignTo) for (const mode of profile.modes) byMode[mode] = profile.id;
+      games[appid] = { ...existing, name: existing.name || name, byMode };
+    }
+    await this.commit({ ...data, profiles: [...data.profiles, profile], games });
+    if (assignTo && assignTo === this.runningGame()) {
+      this.lastKey = "";
+      this.requestApply("manual");
+    }
+    return profile.id;
+  }
+
   async createProfile(mode: Mode, sourceId?: string) {
     if (!this.state.data) return;
     const source = sourceId ? this.state.data.profiles.find((profile) => profile.id === sourceId) : undefined;

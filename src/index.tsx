@@ -6,6 +6,7 @@ import {
   Field,
   DropdownItem,
   Focusable,
+  ModalRoot,
   PanelSection,
   PanelSectionRow,
   SliderField,
@@ -25,6 +26,7 @@ import {
   FaMinusCircle,
   FaPlug,
   FaRedoAlt,
+  FaShareAlt,
   FaTimesCircle,
   FaTv,
 } from "react-icons/fa";
@@ -39,10 +41,14 @@ import {
   type BatteryEntry,
   type BatteryPoint,
   type BatterySummary,
+  type DeviceInfo,
   type Mode,
   type Profile,
   type ProfilesData,
   type SdtdpSettings,
+  type SharedProfile,
+  type SharedProfileSettings,
+  type TdpLimits,
   isGlobal,
   usableBy,
 } from "./types";
@@ -1036,6 +1042,17 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           </PanelSectionRow>
         )}
         <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            description={t("Código o archivo con sus ajustes, el dispositivo y el consumo medido.")}
+            onClick={() => showModal(<ShareModal profileId={profile.id} />)}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <FaShareAlt /> {t("Compartir perfil")}
+            </span>
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
           <ButtonItem layout="below" onClick={confirmDelete} disabled={lastGlobal}>
             {t("Eliminar perfil")}
           </ButtonItem>
@@ -1369,6 +1386,381 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
   );
 }
 
+// ---- shared profiles ---------------------------------------------------------
+
+/** Chips for a profile's settings, with the same colours as the status chips. */
+function settingsNotes(profile: SharedProfileSettings): ApplyNote[] {
+  const notes: ApplyNote[] = [
+    { text: `TDP ${profile.tdp} W`, ok: true },
+    { text: resolutionLabel(profile.resolution), ok: true },
+    profile.fsr.enabled
+      ? { text: `FSR ${profile.fsr.sharpness}`, ok: true }
+      : { text: `FSR ${t("apagado")}`, ok: true, off: true },
+    profile.lsfg.enabled
+      ? { text: `LSFG x${profile.lsfg.multiplier} · ${Math.round(profile.lsfg.flowScale * 100)} %`, ok: true }
+      : { text: `LSFG ${t("apagado")}`, ok: true, off: true },
+  ];
+  if (profile.sdtdp && Object.keys(profile.sdtdp).length) notes.push({ text: t("avanzado"), ok: null });
+  return notes;
+}
+
+function useDevice() {
+  const [device, setDevice] = useState<DeviceInfo | null>(null);
+  useEffect(() => {
+    controller.deviceInfo().then(setDevice);
+  }, []);
+  return device;
+}
+
+/** Name, game, settings, test device and battery estimate of a shared profile. */
+function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo | null }) {
+  const { profile, battery } = share;
+  const same = Boolean(device && share.device && device.model && device.model === share.device.model);
+  const runtime = battery?.fullWh ? (battery.fullWh / battery.watts) * 3600 : null;
+  const few = battery ? battery.minutes * 60 < RELIABLE_SECONDS : false;
+  return (
+    <div style={{ padding: "6px 0" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {profile.name}
+          </div>
+          <div style={{ ...hint, display: "flex", gap: 6, alignItems: "center" }}>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {share.game ? share.game.name : t("Sin juego concreto")}
+            </span>
+            <span style={{ display: "flex", gap: 4 }}>
+              {profile.modes.map((mode) => (
+                <span key={mode} title={t(MODE_LABELS[mode])} style={{ display: "flex" }}>
+                  {MODE_ICONS[mode]}
+                </span>
+              ))}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div style={{ marginTop: 6 }}>
+        {settingsNotes(profile).map((note, index) => (
+          <NoteChip key={index} note={note} />
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+        <StatTile
+          label={t("Probado en")}
+          value={share.device?.name || t("Desconocido")}
+          sub={share.device ? (same ? t("Igual que el tuyo") : t("Otro dispositivo")) : undefined}
+        />
+        <StatTile
+          label={t("Batería estimada")}
+          value={runtime !== null ? `≈ ${formatDuration(runtime)}` : battery ? `${battery.watts.toFixed(1)} W` : "—"}
+          sub={
+            battery
+              ? [
+                  runtime !== null && `${battery.watts.toFixed(1)} W`,
+                  t("{time} medidos", { time: formatDuration(battery.minutes * 60) }),
+                  few && t("pocos datos"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : t("Sin mediciones con batería")
+          }
+        />
+      </div>
+      {share.notes && <div style={{ ...hint, marginTop: 6, fontStyle: "italic" }}>“{share.notes}”</div>}
+    </div>
+  );
+}
+
+/** Best effort: Steam's CEF may refuse the async clipboard API outside a user gesture. */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    return copied;
+  }
+}
+
+function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?: () => void }) {
+  const device = useDevice();
+  const [notes, setNotes] = useState("");
+  const [result, setResult] = useState<{ share: SharedProfile; code: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+
+  const build = (text: string) =>
+    controller.exportProfile(profileId, text).then((answer) => {
+      if (answer.ok) {
+        setResult({ share: answer.share, code: answer.code });
+        setError(null);
+      } else setError(answer.error);
+    });
+  useEffect(() => {
+    build("");
+  }, [profileId]);
+
+  const copy = async () => {
+    if (!result) return;
+    const copied = await copyText(result.code);
+    toaster.toast({ title: "Game Profiles", body: t(copied ? "Código copiado" : "No se pudo copiar el código") });
+  };
+  const save = async () => {
+    const answer = await controller.saveShareFile(profileId, notes);
+    if (answer.ok) setSavedPath(answer.path);
+    else setError(answer.error);
+  };
+
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>{t("Compartir perfil")}</div>
+      {error && <div style={{ color: "#ff6b6b", marginBottom: 8 }}>{t(error)}</div>}
+      {result ? (
+        <>
+          <ShareCard share={result.share} device={device} />
+          <TextField
+            label={t("Nota (opcional)")}
+            description={t("Por ejemplo: con qué ajustes gráficos lo probaste.")}
+            value={notes}
+            onChange={(event) => setNotes(event.currentTarget.value)}
+            onBlur={() => build(notes)}
+          />
+          <TextField label={t("Código")} value={result.code} onChange={() => undefined} />
+          <div style={{ ...hint, margin: "4px 0 8px" }}>
+            {t("Quien lo reciba puede pegarlo en Perfiles compartidos. No incluye datos personales.")}
+          </div>
+          {savedPath && (
+            <div style={{ ...hint, color: "#8fdc7a", opacity: 1, marginBottom: 8 }}>
+              {t("Guardado en {path}", { path: savedPath })}
+            </div>
+          )}
+          <Focusable style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <DialogButton style={{ flex: 1, minWidth: 140 }} onClick={copy}>
+              {t("Copiar código")}
+            </DialogButton>
+            <DialogButton style={{ flex: 1, minWidth: 140 }} onClick={save}>
+              {t("Guardar archivo")}
+            </DialogButton>
+          </Focusable>
+        </>
+      ) : (
+        !error && <div style={hint}>{t("Preparando…")}</div>
+      )}
+    </ModalRoot>
+  );
+}
+
+/** What may not carry over from the sender's device to this one. */
+function importWarnings(share: SharedProfile, device: DeviceInfo | null, firmware: TdpLimits["firmware"]) {
+  const warnings: string[] = [];
+  const tdp = share.profile.tdp;
+  if (firmware && (tdp < firmware.min || tdp > firmware.max)) {
+    warnings.push(
+      t("{tdp} W está fuera del rango que acepta el firmware ({min}–{max} W): SimpleDeckyTDP aplicará el valor permitido más cercano.", {
+        tdp,
+        min: firmware.min,
+        max: firmware.max,
+      }),
+    );
+  }
+  if (device && share.device && device.model && share.device.model && device.model !== share.device.model) {
+    warnings.push(t("Se probó en otro dispositivo: el consumo y el rendimiento pueden ser distintos."));
+  }
+  if (share.profile.lsfg.enabled) {
+    warnings.push(t("Usa LSFG: el juego necesita ~/lsfg %command% en sus opciones de lanzamiento."));
+  }
+  return warnings;
+}
+
+function ImportModal({ share, closeModal }: { share: SharedProfile; closeModal?: () => void }) {
+  const state = useController();
+  const device = useDevice();
+  const running = state.gameId && state.gameId !== "default" ? state.gameId : null;
+  // The game it was made for, or the running one for a profile without a game.
+  const target = share.game?.appid || running;
+  const targetName =
+    (share.game && share.game.appid === target && share.game.name) ||
+    (target && (state.data?.games[target]?.name || (target === running ? state.gameName : null))) ||
+    target;
+  const [scope, setScope] = useState<string>(target && share.game ? target : "");
+  const [assign, setAssign] = useState(Boolean(target));
+  const [busy, setBusy] = useState(false);
+  const warnings = importWarnings(share, device, state.tdpLimits.firmware);
+  const modes = share.profile.modes.map((mode) => t(MODE_LABELS[mode])).join(", ");
+
+  const confirm = async () => {
+    setBusy(true);
+    const id = await controller.importShare(share, scope || null, assign && target ? target : null);
+    setBusy(false);
+    if (!id) return;
+    controller.setEditor({ profileId: id });
+    toaster.toast({ title: "Game Profiles", body: t('"{name}" importado', { name: share.profile.name }) });
+    closeModal?.();
+  };
+
+  return (
+    <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+      <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>{t("Importar perfil")}</div>
+      <ShareCard share={share} device={device} />
+      {warnings.map((warning) => (
+        <div
+          key={warning}
+          style={{ display: "flex", gap: 6, color: "#ffd54f", fontSize: 12, lineHeight: 1.4, margin: "4px 0" }}
+        >
+          <FaExclamationTriangle style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>{warning}</span>
+        </div>
+      ))}
+      {target && (
+        <>
+          <GuardedDropdownItem
+            label={t("Ámbito")}
+            rgOptions={[
+              { label: t("Global · todos los juegos"), data: "" },
+              { label: t("Solo {game}", { game: String(targetName) }), data: target },
+            ]}
+            selectedOption={scope}
+            onChange={({ data }) => setScope(data)}
+          />
+          <ToggleField
+            label={t("Usar en {game}", { game: String(targetName) })}
+            description={t("Lo asigna a ese juego en: {modes}.", { modes })}
+            checked={assign}
+            onChange={setAssign}
+          />
+        </>
+      )}
+      <Focusable style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <DialogButton style={{ flex: 1 }} onClick={closeModal}>
+          {t("Cancelar")}
+        </DialogButton>
+        <DialogButton style={{ flex: 1 }} disabled={busy} onClick={confirm}>
+          {t("Importar")}
+        </DialogButton>
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+const showImport = (share: SharedProfile) => showModal(<ImportModal share={share} />);
+
+/** One row per shared profile in a list (files, catalog): opens the import preview. */
+function ShareRow({ share, device, extra }: { share: SharedProfile; device: DeviceInfo | null; extra?: string }) {
+  const same = Boolean(device && share.device && device.model === share.device.model);
+  const runtime = share.battery?.fullWh ? (share.battery.fullWh / share.battery.watts) * 3600 : null;
+  const description = [
+    share.game?.name,
+    share.device && (same ? `${share.device.name} ✓` : share.device.name),
+    runtime !== null ? `≈ ${formatDuration(runtime)}` : share.battery && `${share.battery.watts.toFixed(1)} W`,
+    extra,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <PanelSectionRow>
+      <ButtonItem layout="below" description={description} onClick={() => showImport(share)}>
+        {share.profile.name} · TDP {share.profile.tdp} W
+      </ButtonItem>
+    </PanelSectionRow>
+  );
+}
+
+function SharedSection() {
+  const device = useDevice();
+  const visible = useQuickAccessVisible();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [files, setFiles] = useState<{ dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> } | null>(
+    null,
+  );
+  const [open] = useSectionOpen("shared", false);
+
+  const refreshFiles = () => controller.listShareFiles().then(setFiles).catch(() => setFiles(null));
+  useEffect(() => {
+    if (open && visible) refreshFiles();
+  }, [open, visible]);
+
+  const preview = async (text: string) => {
+    const answer = await controller.decodeShare(text);
+    if (!answer.ok) return setError(answer.error);
+    setError(null);
+    setCode("");
+    showImport(answer.share);
+  };
+  const paste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setCode(text);
+        await preview(text);
+      }
+    } catch {
+      setError(t("No se pudo leer el portapapeles: pega el código en el campo."));
+    }
+  };
+
+  return (
+    <Section id="shared" title={t("Perfiles compartidos")} defaultOpen={false}>
+      <Group id="shared.code" title={t("Importar código")}>
+        <PanelSectionRow>
+          <TextField
+            label={t("Código")}
+            description={t("Empieza por GP1.")}
+            value={code}
+            onChange={(event) => setCode(event.currentTarget.value)}
+          />
+        </PanelSectionRow>
+        {error && (
+          <PanelSectionRow>
+            <div style={{ ...hint, color: "#ff6b6b", opacity: 1 }}>{t(error)}</div>
+          </PanelSectionRow>
+        )}
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={!code.trim()} onClick={() => preview(code)}>
+            {t("Ver perfil")}
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={paste}>
+            {t("Pegar del portapapeles")}
+          </ButtonItem>
+        </PanelSectionRow>
+      </Group>
+      <Group id="shared.files" title={t("Archivos")} defaultOpen={false}>
+        {files?.files.length ? (
+          files.files.map((entry) =>
+            entry.share ? (
+              <ShareRow key={entry.file} share={entry.share} device={device} extra={entry.file} />
+            ) : (
+              <PanelSectionRow key={entry.file}>
+                <div style={hint}>
+                  {entry.file}: {t(entry.error || "")}
+                </div>
+              </PanelSectionRow>
+            ),
+          )
+        ) : (
+          <PanelSectionRow>
+            <div style={hint}>{t("No hay perfiles en {dir}. Copia ahí archivos .json compartidos.", { dir: files?.dir || "~/game-profiles" })}</div>
+          </PanelSectionRow>
+        )}
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={refreshFiles}>
+            {t("Actualizar lista")}
+          </ButtonItem>
+        </PanelSectionRow>
+      </Group>
+    </Section>
+  );
+}
+
 function Content() {
   const state = useController();
   if (!state.data || !state.mode) {
@@ -1389,6 +1781,7 @@ function Content() {
       <GameAssignments data={state.data} mode={mode} />
       <ProfileEditor data={state.data} mode={mode} />
       <BatterySection data={state.data} />
+      <SharedSection />
       <Section id="settings" title={t("Ajustes")} defaultOpen={false}>
         <PanelSectionRow>
           <GuardedDropdownItem

@@ -24,7 +24,7 @@ decky_stub.DECKY_HOME = tempfile.mkdtemp(prefix="gp-home-")
 decky_stub.DECKY_USER_HOME = tempfile.mkdtemp(prefix="gp-user-")
 sys.modules.setdefault("decky", decky_stub)
 
-from game_profiles import battery, detect, integrations, limits, store  # noqa: E402
+from game_profiles import battery, detect, integrations, limits, share, store  # noqa: E402
 
 
 class DetectionTests(unittest.TestCase):
@@ -371,3 +371,92 @@ class BatteryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShareTests(unittest.TestCase):
+    PROFILE = {
+        "id": "profile-x",
+        "name": "Elden Ring · Batería",
+        "modes": ["battery"],
+        "tdp": 12,
+        "resolution": "1280x800",
+        "fsr": {"enabled": True, "sharpness": 3},
+        "lsfg": {"enabled": True, "multiplier": 2, "flowScale": 0.7},
+        "gameId": "1245620",
+    }
+
+    def build(self, **extra):
+        return share.build_share(
+            self.PROFILE,
+            game={"appid": "1245620", "name": "ELDEN RING"},
+            device={"model": "RC71L_RC71L", "name": "ROG Ally", "firmware": [7, 30]},
+            battery={"watts": 14.2, "minutes": 95, "fullWh": 40},
+            **extra,
+        )
+
+    def test_code_roundtrip_without_private_fields(self):
+        built = self.build(notes="Gráficos en medio", plugin="0.21.0")
+        code = share.encode(built)
+        self.assertTrue(code.startswith("GP1."))
+        self.assertLess(len(code), 600)
+        decoded = share.decode(f"Mira mi perfil: {code} saludos")
+        self.assertEqual(decoded, built)
+        self.assertNotIn("id", decoded["profile"])
+        self.assertNotIn("gameId", decoded["profile"])
+        self.assertEqual(decoded["profile"]["tdp"], 12)
+
+    def test_untrusted_values_are_bounded(self):
+        raw = {
+            "format": 1,
+            "profile": {"name": "x" * 500, "tdp": 999, "resolution": "8K", "modes": ["moon"]},
+            "game": {"appid": "../../etc", "name": "a"},
+            "device": {"model": "Foo\x00Bar", "firmware": [30, 7]},
+            "battery": {"watts": -3, "minutes": 10},
+            "notes": "n" * 1000,
+        }
+        clean = share.normalize_share(raw)
+        self.assertEqual(len(clean["profile"]["name"]), share.MAX_NAME)
+        self.assertEqual(clean["profile"]["tdp"], 65)
+        self.assertEqual(clean["profile"]["resolution"], "Native")
+        self.assertEqual(clean["profile"]["modes"], ["battery"])
+        self.assertIsNone(clean["game"])
+        self.assertEqual(clean["device"]["model"], "Foo Bar")
+        self.assertIsNone(clean["device"]["firmware"])
+        self.assertIsNone(clean["battery"])
+        self.assertEqual(len(clean["notes"]), share.MAX_NOTES)
+
+    def test_rejects_bad_codes(self):
+        for text in ("hola", "GP1.!!!!", "GP1.abcd", {"no": "str"}):
+            with self.assertRaises(share.ShareError):
+                share.decode(text)
+        with self.assertRaises(share.ShareError):
+            share.normalize_share({"format": 99, "profile": {}})
+        bomb = share.PREFIX + __import__("base64").urlsafe_b64encode(
+            __import__("zlib").compress(b"{" + b" " * 100000 + b"}")
+        ).decode().rstrip("=")
+        with self.assertRaises(share.ShareError):
+            share.decode(bomb)
+
+    def test_device_labels(self):
+        self.assertEqual(share.device_label("RC71L_RC71L"), "ROG Ally")
+        self.assertEqual(share.device_label("RC72LA_RC72LA"), "ROG Ally X")
+        self.assertEqual(share.device_label("Galileo"), "Steam Deck OLED")
+        self.assertEqual(share.device_label("Claw_Claw"), "Claw")
+
+    def test_battery_estimate(self):
+        entries = [{"seconds": 1800, "energyWh": 7}, {"seconds": 1800, "energyWh": 7.2}]
+        estimate = share.battery_estimate(entries, 40.0)
+        self.assertEqual(estimate, {"watts": 14.2, "minutes": 60, "fullWh": 40.0})
+        self.assertIsNone(share.battery_estimate([{"seconds": 30, "energyWh": 1}], 40))
+
+    def test_files(self):
+        directory = tempfile.mkdtemp(prefix="gp-share-")
+        first = share.save_file(self.build(), directory)
+        second = share.save_file(self.build(), directory)
+        self.assertNotEqual(first, second)
+        Path(directory, "broken.json").write_text("{nope", encoding="utf-8")
+        Path(directory, "code.json").write_text(share.encode(self.build()), encoding="utf-8")
+        listed = share.list_files(directory)
+        self.assertEqual(len(listed), 4)
+        self.assertEqual(sum(1 for item in listed if "share" in item), 3)
+        self.assertIn("error", next(item for item in listed if item["file"] == "broken.json"))

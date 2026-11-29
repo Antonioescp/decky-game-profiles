@@ -292,4 +292,61 @@ const EN: Record<string, string> = {
   "tdpProfiles tiene otro formato": "tdpProfiles has a different format",
   "sin perfiles con nombre (get_profiles)": "no named profiles (get_profiles)",
   "get_lsfg_config sin multiplier / flow_scale": "get_lsfg_config without multiplier / flow_scale",
+
+  // Shared profiles
+  apagado: "off",
+  "Sin juego concreto": "No specific game",
+  "Probado en": "Tested on",
+  Desconocido: "Unknown",
+  "Igual que el tuyo": "Same as yours",
+  "Otro dispositivo": "Another device",
+  "Batería estimada": "Estimated battery",
+  "Sin mediciones con batería": "No battery measurements",
+  "Código copiado": "Code copied",
+  "No se pudo copiar el código": "Could not copy the code",
+  "Compartir perfil": "Share profile",
+  "Nota (opcional)": "Note (optional)",
+  "Por ejemplo: con qué ajustes gráficos lo probaste.": "For example: which graphics settings you tested it with.",
+  Código: "Code",
+  "Quien lo reciba puede pegarlo en Perfiles compartidos. No incluye datos personales.":
+    "Whoever gets it can paste it in Shared profiles. It contains no personal data.",
+  "Guardado en {path}": "Saved to {path}",
+  "Copiar código": "Copy code",
+  "Guardar archivo": "Save file",
+  "Preparando…": "Preparing…",
+  "Se probó en otro dispositivo: el consumo y el rendimiento pueden ser distintos.":
+    "Tested on another device: power draw and performance may differ.",
+  "Usa LSFG: el juego necesita ~/lsfg %command% en sus opciones de lanzamiento.":
+    "Uses LSFG: the game needs ~/lsfg %command% in its launch options.",
+  '"{name}" importado': '"{name}" imported',
+  "Importar perfil": "Import profile",
+  "Usar en {game}": "Use in {game}",
+  "Lo asigna a ese juego en: {modes}.": "Assigns it to that game in: {modes}.",
+  Importar: "Import",
+  "No se pudo leer el portapapeles: pega el código en el campo.":
+    "Could not read the clipboard: paste the code in the field.",
+  "Perfiles compartidos": "Shared profiles",
+  "Importar código": "Import code",
+  "Empieza por GP1.": "Starts with GP1.",
+  "Ver perfil": "View profile",
+  "Pegar del portapapeles": "Paste from clipboard",
+  Archivos: "Files",
+  "No hay perfiles en {dir}. Copia ahí archivos .json compartidos.":
+    "No profiles in {dir}. Copy shared .json files there.",
+  "Actualizar lista": "Refresh list",
+  "Código o archivo con sus ajustes, el dispositivo y el consumo medido.":
+    "A code or file with its settings, the device and the measured power draw.",
+  // Backend messages (share.py, main.py)
+  "No es un perfil compartido.": "This is not a shared profile.",
+  "Perfil creado con una versión más nueva del plugin: actualízalo para importarlo.":
+    "Profile made with a newer version of the plugin: update it to import this one.",
+  "El perfil compartido no tiene ajustes.": "The shared profile has no settings.",
+  "El código es demasiado largo.": "The code is too long.",
+  "No se encontró un código de perfil (empieza por GP1.).": "No profile code found (it starts with GP1.).",
+  "El código está incompleto o dañado.": "The code is incomplete or damaged.",
+  "El archivo es demasiado grande.": "The file is too large.",
+  "El archivo no es JSON válido.": "The file is not valid JSON.",
+  "No se pudo leer el archivo.": "Could not read the file.",
+  "El perfil ya no existe.": "The profile no longer exists.",
+  "No se pudo guardar el archivo.": "Could not save the file.",
 };

@@ -18,7 +18,7 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import battery, detect, fsr, integrations, limits, store
+from game_profiles import battery, detect, fsr, integrations, limits, share, store
 
 
 class Plugin:
@@ -80,6 +80,64 @@ class Plugin:
 
     async def get_tdp_limits(self):
         return limits.tdp_limits()
+
+    # ---- shared profiles ----------------------------------------------
+
+    def _build_share(self, profile_id, appid=None, game_name=None, notes=""):
+        data = store.load()
+        profile = next((item for item in data["profiles"] if item["id"] == profile_id), None)
+        if profile is None:
+            raise share.ShareError("El perfil ya no existe.")
+        # A game profile is shared with its game; a global one with the running game, if any.
+        appid = profile.get("gameId") or (str(appid) if appid and str(appid).isdigit() else None)
+        game = None
+        if appid:
+            game = {"appid": appid, "name": data["games"].get(appid, {}).get("name") or game_name or appid}
+        battery_estimate = None
+        if self.battery is not None:
+            snapshot = self.battery.summary(appid).get("battery") or {}
+            battery_estimate = share.battery_estimate(
+                self.battery.battery_entries(profile_id, appid), snapshot.get("full_wh")
+            )
+        return share.build_share(
+            profile,
+            game=game,
+            device=share.current_device(),
+            battery=battery_estimate,
+            notes=notes or "",
+            plugin=getattr(decky, "DECKY_PLUGIN_VERSION", None),
+        )
+
+    async def export_profile(self, profile_id, appid=None, game_name=None, notes=""):
+        """{ok, share, code} for one of our profiles, or {ok: False, error}."""
+        try:
+            built = self._build_share(profile_id, appid, game_name, notes)
+            return {"ok": True, "share": built, "code": share.encode(built)}
+        except share.ShareError as error:
+            return {"ok": False, "error": str(error)}
+
+    async def save_share_file(self, profile_id, appid=None, game_name=None, notes=""):
+        try:
+            built = self._build_share(profile_id, appid, game_name, notes)
+            return {"ok": True, "path": share.save_file(built, share.share_dir())}
+        except share.ShareError as error:
+            return {"ok": False, "error": str(error)}
+        except OSError as error:
+            decky.logger.warning(f"game-profiles: could not save share file: {error}")
+            return {"ok": False, "error": "No se pudo guardar el archivo."}
+
+    async def decode_share(self, text):
+        try:
+            return {"ok": True, "share": share.parse_text(text)}
+        except share.ShareError as error:
+            return {"ok": False, "error": str(error)}
+
+    async def list_share_files(self):
+        directory = share.share_dir()
+        return {"dir": directory, "files": share.list_files(directory)}
+
+    async def get_device(self):
+        return share.current_device()
 
     # ---- adapters -----------------------------------------------------
 

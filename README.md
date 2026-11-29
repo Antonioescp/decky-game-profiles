@@ -82,6 +82,29 @@ En el directorio de ajustes del plugin:
 - `battery_stats.json`: los acumulados que muestra el panel.
 - `battery_log.csv`: cada muestra (hora, juego, perfil, estado, %, W, Wh) para analizarla fuera; rota a `battery_log.1.csv` al pasar de 5 MB.
 
+## Perfiles compartidos
+
+Cualquier perfil se puede compartir desde **Editar perfil → Gestionar → Compartir perfil**. Lo que se comparte:
+- Los ajustes: TDP, resolución, FSR, LSFG y las opciones avanzadas de SimpleDeckyTDP.
+- El juego: el del perfil si es exclusivo, o el que está abierto.
+- El dispositivo donde se probó: modelo DMI y nombre legible, más el rango de TDP del firmware.
+- El consumo medio con batería y los minutos medidos, junto con la capacidad de la batería, para estimar la duración.
+- Una nota opcional.
+
+No incluye ids de perfil, nombres de usuario, rutas ni números de serie.
+
+Hay dos formas de pasarlo:
+- **Código** `GP1.…` (JSON comprimido con zlib, en base64url) para pegar en un chat.
+- **Archivo** `.json` legible, guardado en `~/game-profiles/`.
+
+En **Perfiles compartidos** se pega un código o se elige uno de los archivos de `~/game-profiles/`. La vista previa muestra:
+- Los indicadores de los ajustes.
+- El dispositivo, marcando si es el mismo modelo.
+- La duración estimada.
+- Avisos: TDP fuera del rango del firmware, dispositivo distinto, o LSFG activo (requiere la opción de lanzamiento).
+
+Al importar se elige si el perfil es global o exclusivo del juego, y si se asigna a ese juego en sus modos. Todo lo que llega de fuera se valida en el backend (`share.py`) con los mismos límites que los perfiles propios, y se aplica un tamaño máximo al código descomprimido.
+
 ## Compatibilidad
 
 Al cargar (y con **Ajustes → Compatibilidad → Volver a comprobar**) el plugin revisa Decky Loader, SimpleDeckyTDP y decky-lsfg-vk: la versión frente al rango soportado y, además, llamadas de solo lectura que confirman la API que usa (`get_settings`; `get_profiles` + `get_lsfg_config`). Así también detecta un fork o una versión con cambios incompatibles aunque el número parezca bueno.

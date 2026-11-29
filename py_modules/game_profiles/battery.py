@@ -344,6 +344,16 @@ class BatteryLogger:
                 "logPath": log_path(),
             }
 
+    def battery_entries(self, profile_id, appid=None):
+        """Battery-source entries of one profile, for one game or all of them."""
+        with self._lock:
+            return [
+                dict(entry) for entry in self.stats["entries"].values()
+                if entry.get("profileId") == profile_id
+                and entry.get("source", "battery") == "battery"
+                and (appid is None or entry.get("appid") == str(appid))
+            ]
+
     def history_points(self, seconds=3600, max_points=HISTORY_POINTS):
         """Samples from the last `seconds`, averaged into at most `max_points`.
 

@@ -218,3 +218,26 @@ export interface BatteryPoint {
   profileId: string;
   profile: string;
 }
+
+/** The settings part of a shared profile (no id or scope). */
+export type SharedProfileSettings = Pick<Profile, "name" | "modes" | "tdp" | "resolution" | "fsr" | "lsfg" | "sdtdp">;
+
+/** A profile shared between users; see py_modules/game_profiles/share.py. */
+export interface SharedProfile {
+  format: number;
+  profile: SharedProfileSettings;
+  game: { appid: string; name: string } | null;
+  device: { model: string; name: string; firmware: [number, number] | null } | null;
+  /** Average draw on battery with this profile; fullWh is the sender's battery. */
+  battery: { watts: number; minutes: number; fullWh?: number } | null;
+  notes: string;
+  plugin: string | null;
+}
+
+export interface DeviceInfo {
+  model: string;
+  name: string;
+  firmware: [number, number] | null;
+}
+
+export type ShareResult<T> = ({ ok: true } & T) | { ok: false; error: string };
