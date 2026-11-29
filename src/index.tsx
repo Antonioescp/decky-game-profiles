@@ -1,7 +1,9 @@
 import {
   ButtonItem,
   ConfirmModal,
+  DialogButton,
   DropdownItem,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   SliderField,
@@ -487,12 +489,13 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
 
 const BATTERY_POLL_MS = 5000;
 const CHART_RANGES = [
-  { label: "30 min", data: 1800 },
-  { label: "1 hora", data: 3600 },
-  { label: "3 horas", data: 10800 },
+  { label: "30 min", seconds: 1800 },
+  { label: "1 h", seconds: 3600 },
+  { label: "3 h", seconds: 10800 },
 ];
 // Averages over less than this are shown but flagged as unreliable.
 const RELIABLE_SECONDS = 10 * 60;
+const BAR = "#1a9fff";
 
 function formatDuration(seconds: number) {
   const minutes = Math.round(seconds / 60);
@@ -506,28 +509,100 @@ function averageWatts(entry: { seconds: number; energyWh: number }) {
   return entry.seconds > 0 ? (entry.energyWh * 3600) / entry.seconds : 0;
 }
 
-function BatteryRow({ entry, fullWh, active }: { entry: BatteryEntry; fullWh: number | null; active: boolean }) {
+/** Small label over a big number; three of these make the header row. */
+function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: 4, background: "rgba(255,255,255,0.05)" }}>
+      <div style={{ ...hint, whiteSpace: "nowrap" }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {value}
+      </div>
+      {sub && <div style={{ ...hint, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
+    </div>
+  );
+}
+
+/** One profile's average for this game, with a bar relative to the hungriest. */
+function BatteryRow({
+  entry,
+  fullWh,
+  active,
+  maxWatts,
+}: {
+  entry: BatteryEntry;
+  fullWh: number | null;
+  active: boolean;
+  maxWatts: number;
+}) {
   const watts = averageWatts(entry);
   const perHour = fullWh ? (watts / fullWh) * 100 : null;
   const runtime = fullWh && watts > 0 ? (fullWh / watts) * 3600 : null;
+  const few = entry.seconds < RELIABLE_SECONDS;
   return (
     <PanelSectionRow>
-      <div style={{ padding: "6px 0", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
-          <span style={{ fontWeight: active ? 700 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <div style={{ padding: "6px 0" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: active ? 700 : 400,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {active && <span style={{ color: BAR }}>● </span>}
             {entry.profile || entry.profileId}
-            {active && " (activo)"}
           </span>
-          <span style={{ whiteSpace: "nowrap" }}>{watts.toFixed(1)} W</span>
+          <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>{watts.toFixed(1)} W</span>
         </div>
-        <div style={hint}>
-          {perHour !== null && `${perHour.toFixed(0)} %/h · `}
-          {runtime !== null && `≈ ${formatDuration(runtime)} con carga completa · `}
-          medido {formatDuration(entry.seconds)}
-          {entry.seconds < RELIABLE_SECONDS && " (pocos datos)"}
+        <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", margin: "4px 0" }}>
+          <div
+            style={{
+              width: `${maxWatts > 0 ? Math.max(4, (watts / maxWatts) * 100) : 0}%`,
+              height: "100%",
+              borderRadius: 2,
+              background: BAR,
+              opacity: few ? 0.5 : 1,
+            }}
+          />
+        </div>
+        <div style={{ ...hint, fontSize: 10 }}>
+          {runtime !== null && `≈ ${formatDuration(runtime)} con carga completa`}
+          {perHour !== null && ` · ${perHour.toFixed(0)} %/h`}
+          {` · ${formatDuration(entry.seconds)} medidos`}
+          {few && " · pocos datos"}
         </div>
       </div>
     </PanelSectionRow>
+  );
+}
+
+/** Period selector as a compact segmented control (gamepad-focusable). */
+function RangeSelector({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
+  return (
+    <Focusable style={{ display: "flex", gap: 4 }} flow-children="horizontal">
+      {CHART_RANGES.map((range) => {
+        const selected = range.seconds === value;
+        return (
+          <DialogButton
+            key={range.seconds}
+            onClick={() => onChange(range.seconds)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "4px 0",
+              fontSize: 12,
+              height: 28,
+              background: selected ? BAR : undefined,
+              color: selected ? "#fff" : undefined,
+            }}
+          >
+            {range.label}
+          </DialogButton>
+        );
+      })}
+    </Focusable>
   );
 }
 
@@ -570,20 +645,22 @@ function BatterySection({ data }: { data: ProfilesData }) {
 
   const discharging = battery.status === "Discharging";
   const session = summary.session && summary.session.appid === appid ? summary.session : null;
+  const sessionWatts = session ? averageWatts(session) : 0;
   // Remaining time from the session average once it is meaningful, else live draw.
-  const drawForEstimate =
-    session && session.seconds >= 120 ? averageWatts(session) : battery.power_w || 0;
+  const drawForEstimate = session && session.seconds >= 120 ? sessionWatts : battery.power_w || 0;
   const remaining =
     discharging && battery.energy_wh && drawForEstimate > 0 ? (battery.energy_wh / drawForEstimate) * 3600 : null;
   const entries = summary.entries
     .filter((entry) => entry.seconds >= 60)
     .sort((a, b) => averageWatts(a) - averageWatts(b));
+  const maxWatts = Math.max(0, ...entries.map(averageWatts));
+  const where = appid === "default" ? "fuera de juego" : state.gameName || appid;
 
   const confirmReset = () =>
     showModal(
       <ConfirmModal
         strTitle="Borrar mediciones"
-        strDescription={`Se borrarán las mediciones de consumo de ${appid === "default" ? "fuera de juego" : state.gameName || appid}. El CSV no se modifica.`}
+        strDescription={`Se borrarán las mediciones de consumo de ${where}. El CSV no se modifica.`}
         strOKButtonText="Borrar"
         strCancelButtonText="Cancelar"
         bDestructiveWarning
@@ -593,61 +670,61 @@ function BatterySection({ data }: { data: ProfilesData }) {
 
   return (
     <PanelSection title="Batería">
+      {/* 1. Now: three tiles, then what the current session averages. */}
       <PanelSectionRow>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span style={{ fontSize: 20, fontWeight: 600 }}>
-            {discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"}
-          </span>
-          <span style={hint}>
-            {battery.capacity !== null ? `${battery.capacity} %` : ""}
-            {remaining !== null ? ` · ≈ ${formatDuration(remaining)} restantes` : ""}
-          </span>
+        <div style={{ display: "flex", gap: 6 }}>
+          <StatTile label="Consumo" value={discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"} />
+          <StatTile label="Restante" value={remaining !== null ? formatDuration(remaining) : "—"} />
+          <StatTile label="Carga" value={battery.capacity !== null ? `${battery.capacity} %` : "—"} />
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={hint}>
+        <div style={{ ...hint, paddingTop: 4 }}>
           {!discharging
             ? "Conectado a la corriente: no se registra consumo."
             : session && session.seconds > 0
-              ? `Sesión con ${session.profile}: ${formatDuration(session.seconds)} · ${averageWatts(session).toFixed(1)} W de media`
+              ? `Sesión con ${session.profile}: ${sessionWatts.toFixed(1)} W de media en ${formatDuration(session.seconds)}`
               : "Midiendo… (una muestra cada 10 s)"}
         </div>
       </PanelSectionRow>
 
+      {/* 2. Over time. */}
       <SectionLabel>Descarga</SectionLabel>
       <PanelSectionRow>
-        <DropdownItem
-          label="Periodo"
-          rgOptions={CHART_RANGES}
-          selectedOption={chartSeconds}
-          onChange={({ data: seconds }) => controller.setChartSeconds(seconds)}
-        />
+        <RangeSelector value={chartSeconds} onChange={(seconds) => controller.setChartSeconds(seconds)} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <BatteryChart points={history} seconds={chartSeconds} />
+        <div style={{ paddingTop: 6 }}>
+          <BatteryChart points={history} seconds={chartSeconds} />
+        </div>
       </PanelSectionRow>
 
-      {entries.length > 0 && (
-        <>
-          <SectionLabel>{appid === "default" ? "Fuera de juego" : "Perfiles en este juego"}</SectionLabel>
-          {entries.map((entry) => (
-            <BatteryRow
-              key={entry.profileId}
-              entry={entry}
-              fullWh={battery.full_wh}
-              active={entry.profileId === state.activeProfileId}
-            />
-          ))}
-          <PanelSectionRow>
-            <ButtonItem layout="below" onClick={confirmReset}>
-              Borrar mediciones de este juego
-            </ButtonItem>
-          </PanelSectionRow>
-        </>
+      {/* 3. Compare profiles for this game, lowest draw first. */}
+      <SectionLabel>Comparar perfiles</SectionLabel>
+      {entries.length ? (
+        entries.map((entry) => (
+          <BatteryRow
+            key={entry.profileId}
+            entry={entry}
+            fullWh={battery.full_wh}
+            active={entry.profileId === state.activeProfileId}
+            maxWatts={maxWatts}
+          />
+        ))
+      ) : (
+        <PanelSectionRow>
+          <div style={hint}>Juega al menos un minuto en batería con un perfil para verlo aquí.</div>
+        </PanelSectionRow>
       )}
-      <PanelSectionRow>
-        <div style={{ ...hint, wordBreak: "break-all" }}>Registro detallado: {summary.logPath}</div>
-      </PanelSectionRow>
+
+      {/* 4. Housekeeping. */}
+      {entries.length > 0 && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={confirmReset} description={<span style={{ wordBreak: "break-all" }}>Registro CSV: {summary.logPath}</span>}>
+            Borrar mediciones de este juego
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
     </PanelSection>
   );
 }
