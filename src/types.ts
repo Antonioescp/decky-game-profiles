@@ -85,6 +85,8 @@ export interface ProfilesData {
     batteryLog: boolean;
     /** "basic": the flat panel; "expert": collapsible sections + advanced options. */
     viewMode: ViewMode;
+    /** UI language; unset until the first run picks Steam's. */
+    language?: "es" | "en";
     /** Expert mode: open/closed state per collapsible section or group id. */
     sections: Record<string, boolean>;
   };

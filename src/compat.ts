@@ -16,6 +16,8 @@
  *   own fallbacks (e.g. writing SimpleDeckyTDP's settings file).
  */
 
+import { t } from "./i18n";
+
 export type CompatId = "loader" | "tdp" | "lsfg";
 export type CompatStatus = "ok" | "untested" | "incompatible" | "missing";
 
@@ -92,25 +94,40 @@ export function compareVersions(a: number[], b: number[]): number {
 export function evaluate(rule: CompatRule, version: string | null, installed: boolean, probe: string | null): CompatResult {
   const base = { id: rule.id, name: rule.name, version };
   if (!installed) {
-    return { ...base, status: "missing", message: "No instalado: esta parte de los perfiles no tendrá efecto." };
+    return { ...base, status: "missing", message: t("No instalado: esta parte de los perfiles no tendrá efecto.") };
   }
   if (probe === null) {
-    return { ...base, status: "missing", message: "Instalado pero no responde." };
+    return { ...base, status: "missing", message: t("Instalado pero no responde.") };
   }
   if (probe) {
-    return { ...base, status: "incompatible", message: `API inesperada: ${probe}` };
+    return { ...base, status: "incompatible", message: t("API inesperada: {probe}", { probe }) };
   }
   const parsed = parseVersion(version);
   if (!parsed) {
-    return { ...base, status: "untested", message: `Versión desconocida; probado con ${rule.tested}.` };
+    return { ...base, status: "untested", message: t("Versión desconocida; probado con {tested}.", { tested: rule.tested }) };
   }
   if (compareVersions(parsed, parseVersion(rule.min)!) < 0) {
-    return { ...base, status: "incompatible", message: `Versión ${version} demasiado antigua: ${rule.tooOld} Actualiza a ${rule.min} o superior.` };
+    return {
+      ...base,
+      status: "incompatible",
+      message: t("Versión {version} demasiado antigua: {reason} Actualiza a {min} o superior.", {
+        version: version ?? "",
+        reason: t(rule.tooOld),
+        min: rule.min,
+      }),
+    };
   }
   if (compareVersions(parsed, parseVersion(rule.below)!) >= 0) {
-    return { ...base, status: "untested", message: `Versión más nueva que las soportadas (probado con ${rule.tested}). Debería funcionar; si algo falla, avísalo.` };
+    return {
+      ...base,
+      status: "untested",
+      message: t(
+        "Versión más nueva que las soportadas (probado con {tested}). Debería funcionar; si algo falla, avísalo.",
+        { tested: rule.tested },
+      ),
+    };
   }
-  return { ...base, status: "ok", message: `Compatible (probado con ${rule.tested}).` };
+  return { ...base, status: "ok", message: t("Compatible (probado con {tested}).", { tested: rule.tested }) };
 }
 
 /** Integrations are skipped only when they could write data in the wrong format. */

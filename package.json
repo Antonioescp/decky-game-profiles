@@ -1,6 +1,6 @@
 {
   "name": "decky-game-profiles",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A one stop for tunning games based on AC and HDMI status",
   "type": "module",
   "scripts": {

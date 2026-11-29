@@ -14,6 +14,7 @@ import decky
 
 VERSION = 1
 MODES = ("battery", "ac", "docked")
+LANGUAGES = ("es", "en")
 RESOLUTIONS = ("Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600")
 
 DEFAULT_PROFILES = [
@@ -257,6 +258,9 @@ def normalize_data(raw):
             data["settings"][key] = settings[key]
     if settings.get("viewMode") in ("basic", "expert"):
         data["settings"]["viewMode"] = settings["viewMode"]
+    # Unset until the frontend picks the system language on first run.
+    if settings.get("language") in LANGUAGES:
+        data["settings"]["language"] = settings["language"]
     sections = settings.get("sections")
     if isinstance(sections, dict):
         data["settings"]["sections"] = {

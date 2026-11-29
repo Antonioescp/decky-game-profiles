@@ -5,6 +5,7 @@
  * with the new profile. The draw line is solid on battery (whole system) and
  * dashed on external power (APU only); the two never join.
  */
+import { t } from "./i18n";
 import type { BatteryPoint } from "./types";
 
 const WIDTH = 280;
@@ -111,8 +112,8 @@ function Chart({
 
   return (
     <div style={{ marginBottom: 6 }}>
-      <div style={{ fontSize: 11, color: MUTED, marginBottom: 2 }}>{series.title}</div>
-      <svg viewBox={`0 0 ${WIDTH} ${height}`} width="100%" role="img" aria-label={series.title}>
+      <div style={{ fontSize: 11, color: MUTED, marginBottom: 2 }}>{t(series.title)}</div>
+      <svg viewBox={`0 0 ${WIDTH} ${height}`} width="100%" role="img" aria-label={t(series.title)}>
         {[high, low].map((value) => (
           <g key={value}>
             <line x1={PAD_LEFT} x2={WIDTH - PAD_RIGHT} y1={y(value)} y2={y(value)} stroke={GRID} strokeWidth={1} />
@@ -195,12 +196,13 @@ const POWER: Series = {
 };
 
 function formatAgo(seconds: number) {
-  return seconds >= 3600 ? `hace ${Math.round(seconds / 3600)} h` : `hace ${Math.round(seconds / 60)} min`;
+  const time = seconds >= 3600 ? `${Math.round(seconds / 3600)} h` : `${Math.round(seconds / 60)} min`;
+  return t("hace {time}", { time });
 }
 
 export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seconds: number }) {
   if (points.length < 2) {
-    return <div style={{ fontSize: 11, color: MUTED }}>Aún no hay suficientes muestras para el gráfico.</div>;
+    return <div style={{ fontSize: 11, color: MUTED }}>{t("Aún no hay suficientes muestras para el gráfico.")}</div>;
   }
   const end = points[points.length - 1].t;
   const start = end - seconds;
@@ -216,13 +218,13 @@ export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seco
             <svg width={16} height={6} style={{ marginRight: 4 }}>
               <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} />
             </svg>
-            Batería (sistema)
+            {t("Batería (sistema)")}
           </span>
           <span>
             <svg width={16} height={6} style={{ marginRight: 4 }}>
               <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} strokeDasharray="4 3" />
             </svg>
-            Cargador (solo APU)
+            {t("Cargador (solo APU)")}
           </span>
         </div>
       )}
@@ -237,7 +239,7 @@ export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seco
         }}
       >
         <span>{formatAgo(seconds)}</span>
-        <span>ahora</span>
+        <span>{t("ahora")}</span>
       </div>
     </div>
   );

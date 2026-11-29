@@ -150,6 +150,11 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(data["settings"]["sections"], {"battery": True})
         raw["settings"] = {"viewMode": "hacker"}
         self.assertEqual(store.normalize_data(raw)["settings"]["viewMode"], "basic")
+        self.assertNotIn("language", store.normalize_data(raw)["settings"])
+        raw["settings"] = {"language": "en"}
+        self.assertEqual(store.normalize_data(raw)["settings"]["language"], "en")
+        raw["settings"] = {"language": "klingon"}
+        self.assertNotIn("language", store.normalize_data(raw)["settings"])
 
     def test_roundtrip(self):
         data = store.load()
