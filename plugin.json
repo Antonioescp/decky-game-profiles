@@ -1,11 +1,15 @@
 {
   "name": "Decky Game Profiles",
-  "author": "Juan Perez",
+  "author": "Antonioescp",
   "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["tuning", "profiles", "performance"],
+    "tags": [
+      "tuning",
+      "profiles",
+      "performance"
+    ],
     "description": "One stop for tuning games by power state: TDP, resolution, Steam FSR and Lossless Scaling per profile, per game and per mode (battery / AC / docked).",
-    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+    "image": "https://raw.githubusercontent.com/Antonioescp/decky-game-profiles/main/docs/store.png"
   }
 }

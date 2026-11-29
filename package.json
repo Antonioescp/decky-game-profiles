@@ -1,6 +1,6 @@
 {
   "name": "decky-game-profiles",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "description": "A one stop for tunning games based on AC and HDMI status",
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SteamDeckHomebrew/decky-plugin-template.git"
+    "url": "git+https://github.com/Antonioescp/decky-game-profiles.git"
   },
   "keywords": [
     "decky",
@@ -20,12 +20,12 @@
     "deck",
     "profiles"
   ],
-  "author": "You <you@you.tld>",
+  "author": "Antonioescp",
   "license": "BSD-3-Clause",
   "bugs": {
-    "url": "https://github.com/SteamDeckHomebrew/decky-plugin-template/issues"
+    "url": "https://github.com/Antonioescp/decky-game-profiles/issues"
   },
-  "homepage": "https://github.com/SteamDeckHomebrew/decky-plugin-template#readme",
+  "homepage": "https://github.com/Antonioescp/decky-game-profiles#readme",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",

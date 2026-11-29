@@ -18,7 +18,7 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import battery, catalog, detect, fsr, integrations, limits, share, store
+from game_profiles import battery, catalog, detect, fsr, limits, share, store
 
 
 class Plugin:
@@ -175,9 +175,6 @@ class Plugin:
 
     async def read_fsr_state(self):
         return fsr.read_fsr_state()
-
-    async def write_tdp(self, appid, tdp, ac=False):
-        return integrations.write_tdp_profile(appid, tdp, ac)
 
     async def log(self, level, message):
         logger = decky.logger

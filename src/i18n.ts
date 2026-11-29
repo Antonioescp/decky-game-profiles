@@ -83,7 +83,7 @@ const EN: Record<string, string> = {
   "SimpleDeckyTDP fuerza el máximo en AC": "SimpleDeckyTDP forces the maximum on AC",
   avanzado: "advanced",
   "SimpleDeckyTDP no responde": "SimpleDeckyTDP is not responding",
-  "se aplicará en el próximo sondeo": "will apply on the next poll",
+  "SimpleDeckyTDP no guardó el TDP": "SimpleDeckyTDP did not keep the TDP",
   "SimpleDeckyTDP {error} falló": "SimpleDeckyTDP {error} failed",
   "{label} omitido: {name} no compatible": "{label} skipped: {name} not compatible",
   "no se pudo guardar": "could not save",

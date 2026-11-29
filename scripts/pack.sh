@@ -15,7 +15,8 @@ pnpm run build >/dev/null
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-cp plugin.json main.py package.json "$STAGE/"
+# LICENSE must ship with the plugin (Decky store rule); README is recommended.
+cp plugin.json main.py package.json LICENSE README.md "$STAGE/"
 cp -r dist py_modules "$STAGE/"
 find "$STAGE" -name '__pycache__' -type d -prune -exec rm -rf {} +
 

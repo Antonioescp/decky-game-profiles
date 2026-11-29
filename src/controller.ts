@@ -39,7 +39,6 @@ const getTdpLimits = callable<[], { min: number; max: number; device?: string; f
   "get_tdp_limits",
 );
 const applyFsrBackend = callable<[{ enabled: boolean; sharpness: number }], any>("apply_fsr");
-const writeTdpBackend = callable<[string, number, boolean], any>("write_tdp");
 
 // `callable()` from @decky/api is bound to THIS plugin: a route like
 // "loader/call_plugin_method" would be looked up as a method of our own
@@ -694,15 +693,10 @@ class Controller {
         }
         this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId}`, "warning");
       }
+      return `TDP error: ${t("SimpleDeckyTDP no guardó el TDP")}`;
     }
-
-    // Fallback: write SimpleDeckyTDP's settings file; its poll picks it up.
-    const written = await writeTdpBackend(appid, safeTdp, ac);
-    if (!written?.ok) {
-      return `TDP error: ${written?.error || t("SimpleDeckyTDP no responde")}`;
-    }
-    const polled = await this.callOther(["tdp"], "poll_tdp", String(written.gameId || appid));
-    return polled.ok ? done() : done(` (${t("se aplicará en el próximo sondeo")})`);
+    // Only SimpleDeckyTDP's public RPC is used: its files are its own business.
+    return `TDP error: ${t("SimpleDeckyTDP no responde")}`;
   }
 
   /**

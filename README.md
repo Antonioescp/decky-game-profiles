@@ -52,7 +52,7 @@ La resolución de un perfil se aplica automáticamente cuando se lanza el juego,
 ## Cómo aplica
 
 1. El backend detecta el modo y el juego en ejecución, y resuelve el perfil: **asignación del juego → predeterminado del modo → primer perfil compatible**.
-2. **TDP**: llama a los métodos públicos de SimpleDeckyTDP a través del router del loader (`window.DeckyBackend.call("loader/call_plugin_method", plugin, método, ...args)`; el `callable()` de `@decky/api` solo llega al backend de este plugin). Lee `get_settings` y guarda con `persist_tdp(tdp, id)`, que fusiona esa clave y la aplica al momento. `id` es la clave que SimpleDeckyTDP sondea (cada 15 s por defecto): `appid`, o `appid-ac-power` si en AC tiene activada su opción *AC power profiles*; así los perfiles de batería y AC de un juego no se pisan. Si SimpleDeckyTDP no responde, escribe esa misma clave en su `settings.json` como *fallback*. Si guardas cambios desde la UI de SimpleDeckyTDP, su caché interna puede sobrescribirlo; vuelve a pulsar **Aplicar ahora**. Con *Always use Max TDP on AC power* activado, SimpleDeckyTDP fuerza el máximo en AC y el resultado lo indica. El valor se limita al rango seguro del dispositivo (20 W en Steam Deck, 40 W en el resto; SimpleDeckyTDP puede reportar un rango más ajustado), y el slider de la UI usa ese mismo rango.
+2. **TDP**: llama a los métodos públicos de SimpleDeckyTDP a través del router del loader (`window.DeckyBackend.call("loader/call_plugin_method", plugin, método, ...args)`; el `callable()` de `@decky/api` solo llega al backend de este plugin). Lee `get_settings` y guarda con `persist_tdp(tdp, id)`, que fusiona esa clave y la aplica al momento. `id` es la clave que SimpleDeckyTDP sondea (cada 15 s por defecto): `appid`, o `appid-ac-power` si en AC tiene activada su opción *AC power profiles*; así los perfiles de batería y AC de un juego no se pisan. Solo usa sus métodos públicos: si SimpleDeckyTDP no responde, el TDP no se aplica y el indicador lo marca en rojo. Si guardas cambios desde la UI de SimpleDeckyTDP, su caché interna puede sobrescribirlo; vuelve a pulsar **Aplicar ahora**. Con *Always use Max TDP on AC power* activado, SimpleDeckyTDP fuerza el máximo en AC y el resultado lo indica. El valor se envía tal cual: es SimpleDeckyTDP quien lo ajusta al dispositivo. El slider usa el rango configurado en SimpleDeckyTDP, y el editor avisa si el valor queda fuera del rango que acepta el firmware.
 3. **LSFG**: con decky-lsfg-vk 0.12+ la configuración es un conjunto de perfiles con nombre y el *wrapper* `~/lsfg %command%` usa el actual. Se lee `get_lsfg_config`, se cambian solo `multiplier` (1 = desactivado) y `flow_scale`, y se guarda la configuración completa con `update_profile_config(perfil_actual, …)`, para no restablecer la ruta de la DLL ni otras opciones. No hay escritura directa de `conf.toml`: si decky-lsfg-vk no responde, el resultado lo indica.
 4. **FSR**: escribe los *atoms* de gamescope `GAMESCOPE_NEW_SCALING_FILTER` y `GAMESCOPE_FSR_SHARPNESS` por `xprop`, igual que Sharp Filter Selector.
 5. **Resolución**: escribe `gamescope_game_resolution_global` vía `SteamClient.Settings.SetSetting` (protobuf base64, campo 21012).
@@ -140,7 +140,7 @@ Al cargar (y con **Ajustes → Compatibilidad → Volver a comprobar**) el plugi
 - **Compatible**: dentro del rango y la API responde como se espera.
 - **No probada**: versión más nueva que el rango, pero la API responde bien; se sigue aplicando.
 - **Incompatible**: versión más antigua o API inesperada. Esa parte del perfil **se omite** (para no escribir en un formato que no entiende) y aparece un aviso arriba del panel.
-- **No disponible**: no instalado o no responde; se aplica lo que se pueda (p. ej. el *fallback* del archivo de SimpleDeckyTDP).
+- **No disponible**: no instalado o no responde; se aplica el resto del perfil.
 
 Los rangos están en `src/compat.ts`.
 
@@ -159,6 +159,13 @@ Los plugins faltantes no rompen el funcionamiento: se registran avisos en el log
 pnpm install
 ./scripts/check.sh          # tsc + build + sintaxis Python + tests
 ```
+
+## Releases
+
+1. Sube la versión en `package.json`.
+2. Crea el tag con esa versión y súbelo: `git tag v0.24.1 && git push origin v0.24.1`.
+
+El workflow `.github/workflows/release.yml` comprueba que el tag coincide con `package.json`, pasa los tests y genera el zip con `scripts/pack.sh`. Después publica la release en GitHub con el zip `decky-game-profiles-vX.Y.Z.zip`. Ese zip se instala desde **Decky Loader → Ajustes → Desarrollador → instalar desde ZIP**.
 
 ## Probar en la consola
 
@@ -194,7 +201,7 @@ Lista de pruebas sugerida:
 2. Desconectar/poner el cargador → la etiqueta de modo cambia en ~2-3 s (debounce) y, si **Aplicar automáticamente** está activo, se aplica el perfil del nuevo modo.
 3. Conectar el dock/monitor → el modo pasa a `docked` y se aplica su perfil.
 4. Pulsar **Aplicar ahora** y revisar el mensaje de resultado: debe reportar TDP, LSFG, FSR y resolución, con un aviso por cada pieza que falte.
-5. TDP: abrir SimpleDeckyTDP y comprobar que aparece un perfil para el `appid` con el vatio del perfil (recortado al máximo del dispositivo).
+5. TDP: abrir SimpleDeckyTDP y comprobar que aparece un perfil para el `appid` con el vatio del perfil.
 6. LSFG: revisar `~/.config/lsfg-vk/conf.toml` o la UI de LSFG.
 7. FSR: en el menú rápido de Steam (Compatibilidad/Rendimiento) comprobar que el filtro de escalado cambió.
 8. Lanzar un juego, asignarle un perfil con **Guardar configuración del juego**, salir y volver a lanzarlo: debe aplicarse solo.
@@ -203,4 +210,3 @@ Lista de pruebas sugerida:
 
 - La resolución de Steam es global (no se escribe el override por juego del VDF).
 - El filtro FSR se aplica a la sesión de gamescope activa; si gamescope se reinicia, vuelve a aplicarse en el siguiente evento (o con **Aplicar ahora**).
-- Si SimpleDeckyTDP cambia el formato de su `settings.json`, puede ser necesario actualizar `py_modules/game_profiles/integrations.py`.

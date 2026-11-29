@@ -24,7 +24,7 @@ decky_stub.DECKY_HOME = tempfile.mkdtemp(prefix="gp-home-")
 decky_stub.DECKY_USER_HOME = tempfile.mkdtemp(prefix="gp-user-")
 sys.modules.setdefault("decky", decky_stub)
 
-from game_profiles import battery, catalog, detect, integrations, limits, share, store  # noqa: E402
+from game_profiles import battery, catalog, detect, limits, share, store  # noqa: E402
 
 
 class DetectionTests(unittest.TestCase):
@@ -195,38 +195,6 @@ class StoreTests(unittest.TestCase):
         data = store.normalize_data({"profiles": [{"id": "a", "gameId": "1"}, {"id": "b", "gameId": "2"}]})
         self.assertNotIn("gameId", data["profiles"][0])
         self.assertEqual(data["defaults"]["battery"], "a")
-
-
-class IntegrationTests(unittest.TestCase):
-    def test_write_tdp_preserves_other_settings(self):
-        with tempfile.TemporaryDirectory() as directory:
-            settings_dir = Path(directory) / "settings" / "SimpleDeckyTDP"
-            settings_dir.mkdir(parents=True)
-            target = settings_dir / "settings.json"
-            target.write_text(json.dumps({"advanced": {"foo": 1}, "tdpProfiles": {"default": {"tdp": 15}}}))
-
-            original = integrations._decky_home
-            integrations._decky_home = lambda: directory
-            integrations._tdp_settings_path = None
-            try:
-                result = integrations.write_tdp_profile("123", 10)
-                self.assertTrue(result["ok"])
-                written = json.loads(target.read_text())
-                self.assertEqual(written["advanced"], {"foo": 1})
-                self.assertEqual(written["tdpProfiles"]["123"]["tdp"], 10)
-                self.assertNotIn("123-ac-power", written["tdpProfiles"])
-                self.assertTrue(written["enableTdpProfiles"])
-
-                # AC power profiles on + device on AC: only the -ac-power key.
-                target.write_text(json.dumps({"advanced": {"acPowerProfiles": True}, "tdpProfiles": {"123": {"tdp": 8}}}))
-                result = integrations.write_tdp_profile("123", 25, True)
-                self.assertTrue(result["ok"])
-                written = json.loads(target.read_text())
-                self.assertEqual(written["tdpProfiles"]["123"]["tdp"], 8)
-                self.assertEqual(written["tdpProfiles"]["123-ac-power"]["tdp"], 25)
-            finally:
-                integrations._decky_home = original
-                integrations._tdp_settings_path = None
 
 
 class TdpLimitsTest(unittest.TestCase):
