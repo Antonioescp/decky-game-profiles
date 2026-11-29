@@ -1,108 +1,171 @@
 import {
   ButtonItem,
-  Dropdown,
-  Field,
+  ConfirmModal,
+  DropdownItem,
   PanelSection,
   PanelSectionRow,
   SliderField,
-  ToggleField,
   TextField,
+  ToggleField,
+  showModal,
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { FaGamepad } from "react-icons/fa";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { FaBatteryHalf, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
 import { controller } from "./controller";
-import { MODE_LABELS, MODES, type Mode, type Profile, type ProfilesData } from "./types";
+import { MODE_LABELS, MODES, type ApplyNote, type Mode, type Profile, type ProfilesData } from "./types";
 
 const RESOLUTIONS = ["Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600"];
-const multiplicationOptions = [
-  { label: "x2", data: 2 },
-  { label: "x3", data: 3 },
-  { label: "x4", data: 4 },
-];
+const MULTIPLIERS = [2, 3, 4].map((value) => ({ label: `x${value}`, data: value }));
+const MODE_ICONS: Record<Mode, ReactNode> = {
+  battery: <FaBatteryHalf />,
+  ac: <FaPlug />,
+  docked: <FaTv />,
+};
 
-function profileOptions(profiles: Profile[], includeGlobal = false) {
-  const options = profiles.map((profile) => ({ label: profile.name, data: profile.id }));
-  if (includeGlobal) options.unshift({ label: "Predeterminado global", data: "" });
-  return options;
-}
+const hint: CSSProperties = { opacity: 0.6, fontSize: 11, lineHeight: 1.4 };
 
-function Status({ data, mode }: { data: ProfilesData; mode: string }) {
-  const state = useSyncExternalStore(
+function useController() {
+  return useSyncExternalStore(
     (listener) => controller.subscribe(listener),
     () => controller.state,
   );
+}
+
+function resolutionLabel(value: string) {
+  return value === "Native" ? "Nativa" : value.replace("x", " × ");
+}
+
+function profileName(data: ProfilesData, id: string | null | undefined) {
+  return data.profiles.find((profile) => profile.id === id)?.name || "—";
+}
+
+/** "Predeterminado de Batería · 3 juegos" for the editor's description. */
+function profileUsage(data: ProfilesData, id: string) {
+  const defaults = MODES.filter((mode) => data.defaults[mode] === id).map((mode) => MODE_LABELS[mode]);
+  const games = Object.values(data.games).filter((game) => Object.values(game.byMode).includes(id)).length;
+  const parts: string[] = [];
+  if (defaults.length) parts.push(`Predeterminado de ${defaults.join(", ")}`);
+  if (games) parts.push(`${games} ${games === 1 ? "juego" : "juegos"}`);
+  return parts.length ? `En uso: ${parts.join(" · ")}` : "Sin usar todavía";
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <PanelSection title="Estado">
+    <PanelSectionRow>
+      <div style={{ fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7, paddingTop: 8 }}>
+        {children}
+      </div>
+    </PanelSectionRow>
+  );
+}
+
+function NoteChip({ note }: { note: ApplyNote }) {
+  const color = note.ok === false ? "#ff6b6b" : note.ok === null ? "#9aa4b1" : "#59bf40";
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        padding: "2px 8px",
+        margin: "0 4px 4px 0",
+        borderRadius: 10,
+        fontSize: 11,
+        border: `1px solid ${color}`,
+        color,
+        whiteSpace: "nowrap",
+        maxWidth: "100%",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      {note.text}
+    </span>
+  );
+}
+
+function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
+  return (
+    <PanelSection>
       <PanelSectionRow>
-        <Field label="Modo" childrenLayout="inline">
-          {MODE_LABELS[mode as Mode] || mode}
-        </Field>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ fontSize: 22, display: "flex" }}>{MODE_ICONS[mode]}</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 600 }}>{MODE_LABELS[mode]}</div>
+            <div style={{ ...hint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {state.gameId && state.gameId !== "default" ? state.gameName : "Sin juego en ejecución"}
+            </div>
+          </div>
+        </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field label="Juego" childrenLayout="inline">
-          {state.gameName || "—"}
-        </Field>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field label="Perfil activo" childrenLayout="inline">
-          {data.profiles.find((profile) => profile.id === state.activeProfileId)?.name || "—"}
-        </Field>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <div style={{ opacity: 0.7, fontSize: 12 }}>{state.lastResult}</div>
+        <div style={{ paddingTop: 6 }}>
+          <div style={{ fontSize: 13, marginBottom: 4 }}>
+            Perfil activo: <b>{profileName(data, state.activeProfileId)}</b>
+            {state.busy && <span style={hint}> · aplicando…</span>}
+          </div>
+          {state.lastNotes.length ? (
+            <div>{state.lastNotes.map((note, index) => <NoteChip key={index} note={note} />)}</div>
+          ) : (
+            <div style={hint}>{state.lastResult}</div>
+          )}
+        </div>
       </PanelSectionRow>
     </PanelSection>
   );
 }
 
-function QuickSwitch({ data }: { data: ProfilesData }) {
-  const state = useSyncExternalStore(
-    (listener) => controller.subscribe(listener),
-    () => controller.state,
-  );
-  const currentMode = state.mode?.mode || "battery";
-  const available = data.profiles.filter((profile) => profile.modes.includes(currentMode));
+function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
+  const appid = state.gameId || "default";
+  const inGame = appid !== "default";
+  const available = data.profiles.filter((profile) => profile.modes.includes(mode));
   const list = available.length ? available : data.profiles;
+  const options = list.map((profile) => ({ label: profile.name, data: profile.id }));
+  const defaultName = profileName(data, data.defaults[mode]);
+  if (inGame) options.unshift({ label: `Predeterminado (${defaultName})`, data: "" });
+
+  const assigned = data.games[appid]?.byMode?.[mode];
+  const selected = inGame ? assigned || "" : data.defaults[mode];
 
   return (
-    <PanelSection title="Cambiar perfil">
+    <PanelSection title="Perfil">
       <PanelSectionRow>
-        <Dropdown
-          rgOptions={profileOptions(list)}
-          selectedOption={state.activeProfileId}
+        <DropdownItem
+          label={inGame ? `Para este juego en ${MODE_LABELS[mode]}` : `Predeterminado en ${MODE_LABELS[mode]}`}
+          description={
+            inGame
+              ? assigned
+                ? "Asignado a este juego. Se recuerda la próxima vez."
+                : "Usa el predeterminado del modo. Elige uno para fijarlo a este juego."
+              : "Se usa en juegos sin perfil propio para este modo."
+          }
+          rgOptions={options}
+          selectedOption={selected}
           onChange={async ({ data: id }) => {
-            const appid = state.gameId || "default";
-            if (appid !== "default") await controller.assignGame(appid, currentMode, id);
-            else await controller.setDefault(currentMode, id);
+            if (inGame) await controller.assignGame(appid, mode, id || null);
+            else await controller.setDefault(mode, id);
             controller.requestApply("manual");
           }}
         />
       </PanelSectionRow>
       <PanelSectionRow>
         <ButtonItem layout="below" onClick={() => controller.requestApply("manual")} disabled={state.busy}>
-          Aplicar ahora
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => controller.saveCurrentGame()}>
-          Guardar configuración de este juego
+          {state.busy ? "Aplicando…" : "Aplicar ahora"}
         </ButtonItem>
       </PanelSectionRow>
     </PanelSection>
   );
 }
 
-function ProfileEditor({ data }: { data: ProfilesData }) {
-  const state = useSyncExternalStore(
-    (listener) => controller.subscribe(listener),
-    () => controller.state,
-  );
+function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
+  const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
-  const profile = data.profiles.find((item) => item.id === (editingId || state.activeProfileId)) || data.profiles[0];
-  const mode = state.mode?.mode || "battery";
+  const profile =
+    data.profiles.find((item) => item.id === (editingId || state.activeProfileId)) || data.profiles[0];
 
   useEffect(() => {
     setNameDraft(profile?.name || null);
@@ -111,12 +174,50 @@ function ProfileEditor({ data }: { data: ProfilesData }) {
 
   if (!profile) return null;
   const patch = (values: Partial<Profile>) => controller.updateProfile(profile.id, values);
+  const isActive = profile.id === state.activeProfileId;
+
+  if (!open) {
+    return (
+      <PanelSection title="Perfiles">
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setOpen(true)}>
+            Editar perfiles…
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  }
+
+  const toggleMode = (target: Mode, enabled: boolean) => {
+    const modes = enabled ? [...new Set([...profile.modes, target])] : profile.modes.filter((m) => m !== target);
+    if (modes.length) patch({ modes: MODES.filter((m) => modes.includes(m)) });
+  };
+
+  const confirmDelete = () =>
+    showModal(
+      <ConfirmModal
+        strTitle={`Eliminar "${profile.name}"`}
+        strDescription="Los juegos y modos que lo usaban pasarán a su perfil predeterminado. No se puede deshacer."
+        strOKButtonText="Eliminar"
+        strCancelButtonText="Cancelar"
+        bDestructiveWarning
+        onOK={async () => {
+          await controller.deleteProfile(profile.id);
+          setEditingId(null);
+        }}
+      />,
+    );
 
   return (
     <PanelSection title="Editar perfil">
       <PanelSectionRow>
-        <Dropdown
-          rgOptions={profileOptions(data.profiles)}
+        <DropdownItem
+          label="Perfil"
+          description={`${isActive ? "Activo ahora: los cambios se aplican al momento. " : ""}${profileUsage(data, profile.id)}`}
+          rgOptions={data.profiles.map((item) => ({
+            label: item.id === state.activeProfileId ? `${item.name} (activo)` : item.name,
+            data: item.id,
+          }))}
           selectedOption={profile.id}
           onChange={({ data: id }) => setEditingId(id)}
         />
@@ -127,85 +228,121 @@ function ProfileEditor({ data }: { data: ProfilesData }) {
           value={nameDraft ?? profile.name}
           onChange={(event) => setNameDraft(event.currentTarget.value)}
           onBlur={() => {
-            if (nameDraft && nameDraft !== profile.name) patch({ name: nameDraft });
+            const name = nameDraft?.trim();
+            if (name && name !== profile.name) patch({ name });
           }}
         />
       </PanelSectionRow>
+
+      <SectionLabel>Rendimiento</SectionLabel>
       <PanelSectionRow>
         <SliderField
-          label="TDP (W)"
+          label="TDP"
+          description={`Rango del dispositivo: ${state.tdpLimits.min}–${state.tdpLimits.max} W. Lo aplica SimpleDeckyTDP.`}
           min={state.tdpLimits.min}
           max={state.tdpLimits.max}
           step={1}
           value={tdpDraft ?? profile.tdp}
           showValue
+          valueSuffix=" W"
           onChange={(tdp) => {
             setTdpDraft(tdp);
             patch({ tdp });
           }}
         />
       </PanelSectionRow>
+
+      <SectionLabel>Pantalla</SectionLabel>
       <PanelSectionRow>
-        <div style={{ opacity: 0.6, fontSize: 11 }}>
-          Límites de tu dispositivo: {state.tdpLimits.min}–{state.tdpLimits.max} W. Se guarda por juego en SimpleDeckyTDP.
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Dropdown
-          menuLabel="Resolución"
-          rgOptions={RESOLUTIONS.map((value) => ({ label: value, data: value }))}
+        <DropdownItem
+          label="Resolución"
+          description="Resolución máxima de Steam. Se aplica al lanzar el juego."
+          rgOptions={RESOLUTIONS.map((value) => ({ label: resolutionLabel(value), data: value }))}
           selectedOption={profile.resolution}
           onChange={({ data: resolution }) => patch({ resolution })}
         />
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={{ opacity: 0.6, fontSize: 11 }}>
-          Resolución máxima de Steam: es global y Steam solo la aplica al lanzar el juego.
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ToggleField label="FSR de Steam" checked={profile.fsr.enabled} onChange={(enabled) => patch({ fsr: { ...profile.fsr, enabled } })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <SliderField
-          label="Nitidez FSR"
-          min={0}
-          max={5}
-          step={1}
-          value={profile.fsr.sharpness}
-          disabled={!profile.fsr.enabled}
-          showValue
-          onChange={(sharpness) => patch({ fsr: { ...profile.fsr, sharpness } })}
+        <ToggleField
+          label="Filtro FSR"
+          description="Recupera nitidez al jugar por debajo de la resolución nativa."
+          checked={profile.fsr.enabled}
+          onChange={(enabled) => patch({ fsr: { ...profile.fsr, enabled } })}
         />
       </PanelSectionRow>
+      {profile.fsr.enabled && (
+        <PanelSectionRow>
+          <SliderField
+            label="Nitidez FSR"
+            description="0 = máxima nitidez, 5 = más suave."
+            min={0}
+            max={5}
+            step={1}
+            value={profile.fsr.sharpness}
+            showValue
+            onChange={(sharpness) => patch({ fsr: { ...profile.fsr, sharpness } })}
+          />
+        </PanelSectionRow>
+      )}
+
+      <SectionLabel>Frame generation</SectionLabel>
       <PanelSectionRow>
-        <div style={{ opacity: 0.6, fontSize: 11 }}>
-          El filtro FSR es global de la sesión y solo se aplica en perfiles que definen TDP.
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ToggleField label="Lossless Scaling (LSFG)" checked={profile.lsfg.enabled} onChange={(enabled) => patch({ lsfg: { ...profile.lsfg, enabled } })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Dropdown
-          menuLabel="Multiplicador LSFG"
-          rgOptions={multiplicationOptions}
-          selectedOption={profile.lsfg.multiplier}
-          disabled={!profile.lsfg.enabled}
-          onChange={({ data: multiplier }) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
+        <ToggleField
+          label="Lossless Scaling (LSFG)"
+          description="Requiere ~/lsfg %command% en las opciones de lanzamiento del juego."
+          checked={profile.lsfg.enabled}
+          onChange={(enabled) => patch({ lsfg: { ...profile.lsfg, enabled } })}
         />
       </PanelSectionRow>
+      {profile.lsfg.enabled && (
+        <>
+          <PanelSectionRow>
+            <DropdownItem
+              label="Multiplicador"
+              rgOptions={MULTIPLIERS}
+              selectedOption={profile.lsfg.multiplier}
+              onChange={({ data: multiplier }) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField
+              label="Flow scale"
+              description="Más bajo = menos coste de GPU, menos precisión."
+              min={0.25}
+              max={1}
+              step={0.05}
+              value={profile.lsfg.flowScale}
+              showValue
+              onChange={(flowScale) => patch({ lsfg: { ...profile.lsfg, flowScale } })}
+            />
+          </PanelSectionRow>
+        </>
+      )}
+
+      <SectionLabel>Disponible en</SectionLabel>
+      {MODES.map((target) => (
+        <PanelSectionRow key={target}>
+          <ToggleField
+            label={MODE_LABELS[target]}
+            icon={MODE_ICONS[target]}
+            checked={profile.modes.includes(target)}
+            disabled={profile.modes.length === 1 && profile.modes.includes(target)}
+            onChange={(enabled) => toggleMode(target, enabled)}
+          />
+        </PanelSectionRow>
+      ))}
+
+      <SectionLabel>Gestionar</SectionLabel>
       <PanelSectionRow>
-        <SliderField
-          label="Flow scale"
-          min={0.25}
-          max={1}
-          step={0.05}
-          value={profile.lsfg.flowScale}
-          disabled={!profile.lsfg.enabled}
-          showValue
-          onChange={(flowScale) => patch({ lsfg: { ...profile.lsfg, flowScale } })}
-        />
+        <ButtonItem
+          layout="below"
+          onClick={async () => {
+            const id = await controller.createProfile(mode, profile.id);
+            if (id) setEditingId(id);
+          }}
+        >
+          Duplicar perfil
+        </ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
         <ButtonItem
@@ -219,39 +356,42 @@ function ProfileEditor({ data }: { data: ProfilesData }) {
         </ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => controller.deleteProfile(profile.id)} disabled={data.profiles.length <= 1}>
+        <ButtonItem layout="below" onClick={confirmDelete} disabled={data.profiles.length <= 1}>
           Eliminar perfil
+        </ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={() => setOpen(false)}>
+          Cerrar editor
         </ButtonItem>
       </PanelSectionRow>
     </PanelSection>
   );
 }
 
-function GameAssignments({ data }: { data: ProfilesData }) {
-  const state = useSyncExternalStore(
-    (listener) => controller.subscribe(listener),
-    () => controller.state,
-  );
+function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
   const appid = state.gameId || "default";
-  if (appid === "default") {
-    return (
-      <PanelSection title="Perfiles por juego">
-        <PanelSectionRow>
-          <div style={{ opacity: 0.7 }}>Inicia un juego para asignarle perfiles por modo.</div>
-        </PanelSectionRow>
-      </PanelSection>
-    );
-  }
+  if (appid === "default") return null;
   const game = data.games[appid];
+
   return (
-    <PanelSection title={`Perfiles de ${game?.name || state.gameName || appid}`}>
-      {MODES.map((mode) => (
-        <PanelSectionRow key={mode}>
-          <Dropdown
-            menuLabel={MODE_LABELS[mode]}
-            rgOptions={profileOptions(data.profiles, true)}
-            selectedOption={game?.byMode?.[mode] || ""}
-            onChange={({ data: id }) => controller.assignGame(appid, mode, id || null)}
+    <PanelSection title="Este juego por modo">
+      {MODES.map((target) => (
+        <PanelSectionRow key={target}>
+          <DropdownItem
+            label={MODE_LABELS[target]}
+            icon={MODE_ICONS[target]}
+            description={target === mode ? "Modo actual" : undefined}
+            rgOptions={[
+              { label: `Predeterminado (${profileName(data, data.defaults[target])})`, data: "" },
+              ...data.profiles.map((profile) => ({ label: profile.name, data: profile.id })),
+            ]}
+            selectedOption={game?.byMode?.[target] || ""}
+            onChange={async ({ data: id }) => {
+              await controller.assignGame(appid, target, id || null);
+              if (target === mode) controller.requestApply("manual");
+            }}
           />
         </PanelSectionRow>
       ))}
@@ -260,32 +400,32 @@ function GameAssignments({ data }: { data: ProfilesData }) {
 }
 
 function Content() {
-  const state = useSyncExternalStore(
-    (listener) => controller.subscribe(listener),
-    () => controller.state,
-  );
+  const state = useController();
   if (!state.data || !state.mode) {
-    return <PanelSection title="Game Profiles"><div>Cargando…</div></PanelSection>;
+    return (
+      <PanelSection>
+        <PanelSectionRow>
+          <div style={hint}>Cargando…</div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
   }
+  const mode = state.mode.mode;
 
   return (
     <>
-      <Status data={state.data} mode={state.mode.mode} />
-      <QuickSwitch data={state.data} />
-      <ProfileEditor data={state.data} />
-      <GameAssignments data={state.data} />
+      <Status data={state.data} mode={mode} />
+      <QuickSwitch data={state.data} mode={mode} />
+      <GameAssignments data={state.data} mode={mode} />
+      <ProfileEditor data={state.data} mode={mode} />
       <PanelSection title="Ajustes">
         <PanelSectionRow>
           <ToggleField
             label="Aplicar automáticamente"
+            description="Al cambiar de modo (batería, AC, dock) o de juego."
             checked={state.data.settings.autoApply}
             onChange={(enabled) => controller.setAutoApply(enabled)}
           />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <div style={{ opacity: 0.6, fontSize: 11 }}>
-            Resolución máxima de Steam: global (se aplica al lanzar el juego).
-          </div>
         </PanelSectionRow>
       </PanelSection>
     </>
@@ -293,11 +433,10 @@ function Content() {
 }
 
 export default definePlugin(() => {
-  console.log("Game Profiles initializing");
   controller.init();
   return {
     name: "Decky Game Profiles",
-    titleView: <>Game Profiles</>,
+    titleView: <div>Game Profiles</div>,
     content: <Content />,
     icon: <FaGamepad />,
     onDismount() {

@@ -52,6 +52,12 @@ export interface ModeState {
   changedAt: number;
 }
 
+/** One step of the last apply: ok=true done, false failed, null skipped. */
+export interface ApplyNote {
+  text: string;
+  ok: boolean | null;
+}
+
 export interface ApplyResult {
   ok: boolean;
   message: string;
@@ -69,6 +75,7 @@ export interface ControllerState {
   gameName: string | null;
   activeProfileId: string | null;
   lastResult: string;
+  lastNotes: ApplyNote[];
   busy: boolean;
   tdpLimits: TdpLimits;
 }

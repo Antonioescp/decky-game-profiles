@@ -9,10 +9,12 @@ import type {
   ControllerState,
   GameEntry,
   Mode,
+  ApplyNote,
   ModeState,
   Profile,
   ProfilesData,
 } from "./types";
+import { MODE_LABELS } from "./types";
 
 const getData = callable<[], ProfilesData>("get_data");
 const saveData = callable<[ProfilesData], ProfilesData>("save_data");
@@ -37,6 +39,14 @@ const backendLog = callable<[string, string], void>("log");
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
+// Result fragments are plain strings ("TDP 12W", "LSFG error: …"); the UI
+// shows each as a chip, red when that step failed.
+function toNote(text: string): ApplyNote {
+  const failed = /error|no responde|no disponible/i.test(text);
+  const neutral = /sin cambios/i.test(text);
+  return { text, ok: failed ? false : neutral ? null : true };
+}
+
 function makeId() {
   return `profile-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
 }
@@ -49,6 +59,7 @@ class Controller {
     gameName: null,
     activeProfileId: null,
     lastResult: "Cargando…",
+    lastNotes: [],
     busy: false,
     tdpLimits: { min: 4, max: 40 },
   };
@@ -300,7 +311,7 @@ class Controller {
       }
 
       const message = `${profile.name} · ${notes.join(" · ")}`;
-      this.set({ lastResult: message });
+      this.set({ lastResult: message, lastNotes: notes.map(toNote) });
       try {
         // Re-read before saving so a profile edit made while applying is kept.
         const fresh = await getData();
@@ -413,14 +424,16 @@ class Controller {
     if (this.state.data.settings.autoApply) this.scheduleApply("settings");
   }
 
-  async createProfile(mode: Mode) {
+  /** New profile for `mode`, or a copy of `sourceId` when given. */
+  async createProfile(mode: Mode, sourceId?: string) {
     if (!this.state.data) return;
-    const base = this.state.data.profiles[0];
+    const source = sourceId ? this.state.data.profiles.find((profile) => profile.id === sourceId) : undefined;
+    const base = source || this.state.data.profiles[0];
     const profile: Profile = {
-      ...base,
+      ...structuredClone(base),
       id: makeId(),
-      name: `Nuevo perfil ${mode}`,
-      modes: [mode],
+      name: source ? `${source.name} (copia)` : `Nuevo perfil ${MODE_LABELS[mode]}`,
+      modes: source ? [...source.modes] : [mode],
     };
     await this.commit({ ...this.state.data, profiles: [...this.state.data.profiles, profile] });
     return profile.id;
@@ -465,18 +478,6 @@ class Controller {
     await this.commit({ ...this.state.data, games });
     this.lastKey = "";
     if (apply) this.requestApply("settings");
-  }
-
-  async saveCurrentGame() {
-    const appid = this.currentGameId();
-    if (appid === "default") {
-      this.set({ lastResult: "Inicia un juego para guardar su configuración" });
-      return;
-    }
-    const profileId = this.state.activeProfileId;
-    if (!profileId || !this.state.mode) return;
-    await this.assignGame(appid, this.state.mode.mode, profileId, false);
-    this.set({ lastResult: `Configuración guardada para ${this.currentGameName()}` });
   }
 }
 
