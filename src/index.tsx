@@ -11,7 +11,7 @@ import {
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { definePlugin } from "@decky/api";
+import { definePlugin, useQuickAccessVisible } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   FaBatteryHalf,
@@ -697,8 +697,11 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const [summary, setSummary] = useState<BatterySummary | null>(null);
   const [history, setHistory] = useState<BatteryPoint[]>([]);
   const chartSeconds = state.chartSeconds;
+  // The panel stays mounted (alwaysRender), so only poll while it is shown.
+  const visible = useQuickAccessVisible();
 
   useEffect(() => {
+    if (!visible) return;
     let alive = true;
     const refresh = () =>
       Promise.all([controller.batterySummary(appid), controller.batteryHistory(chartSeconds)]).then(
@@ -714,7 +717,7 @@ function BatterySection({ data }: { data: ProfilesData }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [appid, chartSeconds, data.settings.batteryLog]);
+  }, [appid, chartSeconds, data.settings.batteryLog, visible]);
 
   if (!data.settings.batteryLog) return null;
   const battery = summary?.battery;
@@ -892,6 +895,10 @@ export default definePlugin(() => {
   controller.init();
   return {
     name: "Decky Game Profiles",
+    // Decky only renders plugin content while the QAM is "visible", and a
+    // dropdown's menu takes that away: without this the whole panel unmounts
+    // on every dropdown and the user is thrown out of the plugin.
+    alwaysRender: true,
     titleView: <div>Game Profiles</div>,
     content: <Content />,
     icon: <FaGamepad />,
