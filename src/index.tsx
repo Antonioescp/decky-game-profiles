@@ -507,9 +507,76 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
           )}
         </div>
       </PanelSectionRow>
+      <ActiveRuntime data={data} />
       {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgStatus />}
       <CompatAlert />
     </PanelSection>
+  );
+}
+
+const RUNTIME_POLL_MS = 15000;
+
+/**
+ * Battery runtime of the active profile in this game, from its measured
+ * average on battery: on a full charge and with the charge left now.
+ */
+function ActiveRuntime({ data }: { data: ProfilesData }) {
+  const state = useController();
+  const visible = useQuickAccessVisible();
+  const appid = state.gameId || "default";
+  const profileId = state.activeProfileId;
+  const [summary, setSummary] = useState<BatterySummary | null>(null);
+
+  useEffect(() => {
+    if (!visible || !data.settings.batteryLog) return;
+    let alive = true;
+    const refresh = () => controller.batterySummary(appid).then((result) => alive && setSummary(result));
+    refresh();
+    const timer = setInterval(refresh, RUNTIME_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [appid, visible, data.settings.batteryLog]);
+
+  const battery = summary?.battery;
+  if (!data.settings.batteryLog || !battery || !profileId) return null;
+  const measured = summary.entries.filter((entry) => entry.profileId === profileId && entry.source === "battery");
+  const seconds = measured.reduce((total, entry) => total + entry.seconds, 0);
+  const watts = averageWatts({ seconds, energyWh: measured.reduce((total, entry) => total + entry.energyWh, 0) });
+  if (seconds < 60 || watts <= 0) {
+    return (
+      <PanelSectionRow>
+        <div style={{ ...hint, marginTop: 4 }}>
+          {t("Duración: aún sin mediciones con batería de este perfil en este juego.")}
+        </div>
+      </PanelSectionRow>
+    );
+  }
+  const total = battery.full_wh ? (battery.full_wh / watts) * 3600 : null;
+  const charging = battery.status !== "Discharging";
+  const left = battery.energy_wh ? (battery.energy_wh / watts) * 3600 : null;
+  const few = seconds < RELIABLE_SECONDS;
+  return (
+    <PanelSectionRow>
+      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        <StatTile
+          label={t("Duración total")}
+          value={total !== null ? `≈ ${formatDuration(total)}` : "—"}
+          // Average draw and how long it was measured; the tile is too narrow for more.
+          sub={[`${watts.toFixed(1)} W`, few ? t("pocos datos") : formatDuration(seconds)].join(" · ")}
+        />
+        <StatTile
+          label={t("Queda ahora")}
+          value={left !== null ? `≈ ${formatDuration(left)}` : "—"}
+          sub={
+            charging
+              ? t("al desconectar, con {capacity} %", { capacity: battery.capacity ?? "—" })
+              : t("con tu {capacity} % actual", { capacity: battery.capacity ?? "—" })
+          }
+        />
+      </div>
+    </PanelSectionRow>
   );
 }
 

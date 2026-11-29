@@ -304,6 +304,9 @@ const EN: Record<string, string> = {
   "Duración total": "Total runtime",
   "con carga completa ({wh} Wh)": "on a full charge ({wh} Wh)",
   "Queda ahora": "Left now",
+  "Duración: aún sin mediciones con batería de este perfil en este juego.":
+    "Runtime: no battery measurements of this profile in this game yet.",
+  "al desconectar, con {capacity} %": "once unplugged, at {capacity} %",
   "{time} en total": "{time} in total",
   "quedan {time}": "{time} left",
   "con tu {capacity} % actual": "with your current {capacity} %",
