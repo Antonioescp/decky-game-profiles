@@ -143,7 +143,6 @@ export interface ControllerState {
  * would otherwise close the editor after every selection.
  */
 export interface EditorState {
-  open: boolean;
   profileId: string | null;
 }
 

@@ -129,16 +129,6 @@ function profileUsage(data: ProfilesData, id: string) {
   return parts.length ? `En uso: ${parts.join(" · ")}` : "Sin usar todavía";
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return (
-    <PanelSectionRow>
-      <div style={{ fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7, paddingTop: 8 }}>
-        {children}
-      </div>
-    </PanelSectionRow>
-  );
-}
-
 /**
  * Marks an option that only takes effect when the game is (re)launched.
  * Icon + text, so it does not rely on colour.
@@ -180,10 +170,6 @@ function notifyRestart(what: string) {
   const state = controller.state;
   if (!state.gameId || state.gameId === "default") return;
   toaster.toast({ title: "Game Profiles", body: `Reinicia ${state.gameName || "el juego"} para aplicar ${what}.` });
-}
-
-function useExpert() {
-  return useController().data?.settings.viewMode === "expert";
 }
 
 function useSectionOpen(id: string, defaultOpen: boolean): [boolean, () => void] {
@@ -231,10 +217,7 @@ function CollapseHeader({
   );
 }
 
-/**
- * A panel section. Basic mode: a plain titled section, always open. Expert
- * mode: collapsible, remembering its state in settings.sections[id].
- */
+/** A collapsible panel section, remembering its state in settings.sections[id]. */
 function Section({
   id,
   title,
@@ -246,9 +229,7 @@ function Section({
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const expert = useExpert();
   const [open, toggle] = useSectionOpen(id, defaultOpen);
-  if (!expert) return <PanelSection title={title}>{children}</PanelSection>;
   return (
     <PanelSection>
       <CollapseHeader title={title} open={open} onToggle={toggle} />
@@ -257,7 +238,7 @@ function Section({
   );
 }
 
-/** A labelled group inside a section; collapsible in expert mode. */
+/** A labelled, collapsible group inside a section. */
 function Group({
   id,
   title,
@@ -269,16 +250,7 @@ function Group({
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const expert = useExpert();
   const [open, toggle] = useSectionOpen(id, defaultOpen);
-  if (!expert) {
-    return (
-      <>
-        <SectionLabel>{title}</SectionLabel>
-        {children}
-      </>
-    );
-  }
   return (
     <>
       <CollapseHeader title={title} open={open} onToggle={toggle} small />
@@ -733,8 +705,7 @@ function SdtdpOptions({ profile, patch }: { profile: Profile; patch: (values: Pa
 
 function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
-  const { open, profileId: editingId } = state.editor;
-  const setOpen = (value: boolean) => controller.setEditor({ open: value });
+  const editingId = state.editor.profileId;
   const setEditingId = (id: string | null) => controller.setEditor({ profileId: id });
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
@@ -753,20 +724,6 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   // The game a scope change can point at: the profile's own, or the running one.
   const scopeGame = profile.gameId || (inGame ? state.gameId! : null);
   const lastGlobal = isGlobal(profile) && data.profiles.filter(isGlobal).length <= 1;
-
-  // Basic mode keeps the explicit "Editar perfiles…" / "Cerrar editor"
-  // buttons; expert mode uses the collapsible section header instead.
-  if (!expert && !open) {
-    return (
-      <PanelSection title="Perfiles">
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => setOpen(true)}>
-            Editar perfiles…
-          </ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
-    );
-  }
 
   const toggleMode = (target: Mode, enabled: boolean) => {
     const modes = enabled ? [...new Set([...profile.modes, target])] : profile.modes.filter((m) => m !== target);
@@ -1046,13 +1003,6 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           </ButtonItem>
         </PanelSectionRow>
       </Group>
-      {!expert && (
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => setOpen(false)}>
-            Cerrar editor
-          </ButtonItem>
-        </PanelSectionRow>
-      )}
     </Section>
   );
 }
@@ -1189,9 +1139,9 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const [history, setHistory] = useState<BatteryPoint[]>([]);
   const chartSeconds = state.chartSeconds;
   // The panel stays mounted (alwaysRender), so only poll while it is shown,
-  // and not while the section is collapsed in expert mode.
+  // and not while the section is collapsed.
   const quickAccessVisible = useQuickAccessVisible();
-  const collapsed = data.settings.viewMode === "expert" && !(data.settings.sections?.battery ?? false);
+  const collapsed = !(data.settings.sections?.battery ?? false);
   const visible = quickAccessVisible && !collapsed;
 
   useEffect(() => {
@@ -1381,7 +1331,7 @@ function Content() {
         <PanelSectionRow>
           <ToggleField
             label="Modo experto"
-            description="Secciones plegables y opciones avanzadas de SimpleDeckyTDP y LSFG."
+            description="Opciones avanzadas de SimpleDeckyTDP y LSFG."
             checked={state.data.settings.viewMode === "expert"}
             onChange={(enabled) => controller.setViewMode(enabled ? "expert" : "basic")}
           />

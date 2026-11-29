@@ -115,7 +115,7 @@ class Controller {
     lastResult: "Cargando…",
     lastNotes: [],
     lsfgCheck: null,
-    editor: { open: false, profileId: null },
+    editor: { profileId: null },
     chartSeconds: 3600,
     compat: [],
     busy: false,
