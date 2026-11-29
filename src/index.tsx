@@ -13,7 +13,16 @@ import { definePlugin } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { FaBatteryHalf, FaCheckCircle, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
 import { controller } from "./controller";
-import { MODE_LABELS, MODES, type ApplyNote, type Mode, type Profile, type ProfilesData } from "./types";
+import {
+  MODE_LABELS,
+  MODES,
+  type ApplyNote,
+  type BatteryEntry,
+  type BatterySummary,
+  type Mode,
+  type Profile,
+  type ProfilesData,
+} from "./types";
 
 const RESOLUTIONS = ["Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600"];
 const MULTIPLIERS = [2, 3, 4].map((value) => ({ label: `x${value}`, data: value }));
@@ -474,6 +483,149 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   );
 }
 
+const BATTERY_POLL_MS = 5000;
+// Averages over less than this are shown but flagged as unreliable.
+const RELIABLE_SECONDS = 10 * 60;
+
+function formatDuration(seconds: number) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+function averageWatts(entry: { seconds: number; energyWh: number }) {
+  return entry.seconds > 0 ? (entry.energyWh * 3600) / entry.seconds : 0;
+}
+
+function BatteryRow({ entry, fullWh, active }: { entry: BatteryEntry; fullWh: number | null; active: boolean }) {
+  const watts = averageWatts(entry);
+  const perHour = fullWh ? (watts / fullWh) * 100 : null;
+  const runtime = fullWh && watts > 0 ? (fullWh / watts) * 3600 : null;
+  return (
+    <PanelSectionRow>
+      <div style={{ padding: "6px 0", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+          <span style={{ fontWeight: active ? 700 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {entry.profile || entry.profileId}
+            {active && " (activo)"}
+          </span>
+          <span style={{ whiteSpace: "nowrap" }}>{watts.toFixed(1)} W</span>
+        </div>
+        <div style={hint}>
+          {perHour !== null && `${perHour.toFixed(0)} %/h · `}
+          {runtime !== null && `≈ ${formatDuration(runtime)} con carga completa · `}
+          medido {formatDuration(entry.seconds)}
+          {entry.seconds < RELIABLE_SECONDS && " (pocos datos)"}
+        </div>
+      </div>
+    </PanelSectionRow>
+  );
+}
+
+function BatterySection({ data }: { data: ProfilesData }) {
+  const state = useController();
+  const appid = state.gameId || "default";
+  const [summary, setSummary] = useState<BatterySummary | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const refresh = () =>
+      controller.batterySummary(appid).then((result) => {
+        if (alive) setSummary(result);
+      });
+    refresh();
+    const timer = setInterval(refresh, BATTERY_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [appid, data.settings.batteryLog]);
+
+  if (!data.settings.batteryLog) return null;
+  const battery = summary?.battery;
+  if (!summary || !battery) {
+    return (
+      <PanelSection title="Batería">
+        <PanelSectionRow>
+          <div style={hint}>{summary ? "No se encontró batería." : "Leyendo batería…"}</div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  }
+
+  const discharging = battery.status === "Discharging";
+  const session = summary.session && summary.session.appid === appid ? summary.session : null;
+  // Remaining time from the session average once it is meaningful, else live draw.
+  const drawForEstimate =
+    session && session.seconds >= 120 ? averageWatts(session) : battery.power_w || 0;
+  const remaining =
+    discharging && battery.energy_wh && drawForEstimate > 0 ? (battery.energy_wh / drawForEstimate) * 3600 : null;
+  const entries = summary.entries
+    .filter((entry) => entry.seconds >= 60)
+    .sort((a, b) => averageWatts(a) - averageWatts(b));
+
+  const confirmReset = () =>
+    showModal(
+      <ConfirmModal
+        strTitle="Borrar mediciones"
+        strDescription={`Se borrarán las mediciones de consumo de ${appid === "default" ? "fuera de juego" : state.gameName || appid}. El CSV no se modifica.`}
+        strOKButtonText="Borrar"
+        strCancelButtonText="Cancelar"
+        bDestructiveWarning
+        onOK={() => controller.resetBattery(appid).then(() => controller.batterySummary(appid)).then(setSummary)}
+      />,
+    );
+
+  return (
+    <PanelSection title="Batería">
+      <PanelSectionRow>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <span style={{ fontSize: 20, fontWeight: 600 }}>
+            {discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"}
+          </span>
+          <span style={hint}>
+            {battery.capacity !== null ? `${battery.capacity} %` : ""}
+            {remaining !== null ? ` · ≈ ${formatDuration(remaining)} restantes` : ""}
+          </span>
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={hint}>
+          {!discharging
+            ? "Conectado a la corriente: no se registra consumo."
+            : session && session.seconds > 0
+              ? `Sesión con ${session.profile}: ${formatDuration(session.seconds)} · ${averageWatts(session).toFixed(1)} W de media`
+              : "Midiendo… (una muestra cada 10 s)"}
+        </div>
+      </PanelSectionRow>
+
+      {entries.length > 0 && (
+        <>
+          <SectionLabel>{appid === "default" ? "Fuera de juego" : "Perfiles en este juego"}</SectionLabel>
+          {entries.map((entry) => (
+            <BatteryRow
+              key={entry.profileId}
+              entry={entry}
+              fullWh={battery.full_wh}
+              active={entry.profileId === state.activeProfileId}
+            />
+          ))}
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={confirmReset}>
+              Borrar mediciones de este juego
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
+      <PanelSectionRow>
+        <div style={{ ...hint, wordBreak: "break-all" }}>Registro detallado: {summary.logPath}</div>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
 function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   const appid = state.gameId || "default";
@@ -523,6 +675,7 @@ function Content() {
       <Status data={state.data} mode={mode} />
       <QuickSwitch data={state.data} mode={mode} />
       <GameAssignments data={state.data} mode={mode} />
+      <BatterySection data={state.data} />
       <ProfileEditor data={state.data} mode={mode} />
       <PanelSection title="Ajustes">
         <PanelSectionRow>
@@ -531,6 +684,14 @@ function Content() {
             description="Al cambiar de modo (batería, AC, dock) o de juego."
             checked={state.data.settings.autoApply}
             onChange={(enabled) => controller.setAutoApply(enabled)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Registrar consumo de batería"
+            description="Mide el consumo en batería por juego y perfil para compararlos."
+            checked={state.data.settings.batteryLog}
+            onChange={(enabled) => controller.setBatteryLog(enabled)}
           />
         </PanelSectionRow>
       </PanelSection>

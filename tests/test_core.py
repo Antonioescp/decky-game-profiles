@@ -23,7 +23,7 @@ decky_stub.DECKY_HOME = tempfile.mkdtemp(prefix="gp-home-")
 decky_stub.DECKY_USER_HOME = tempfile.mkdtemp(prefix="gp-user-")
 sys.modules.setdefault("decky", decky_stub)
 
-from game_profiles import detect, integrations, limits, store  # noqa: E402
+from game_profiles import battery, detect, integrations, limits, store  # noqa: E402
 
 
 class DetectionTests(unittest.TestCase):
@@ -167,6 +167,73 @@ class TdpLimitsTest(unittest.TestCase):
         result = limits.tdp_limits("ROG ALLY X")
         self.assertEqual(result["max"], 40)
         self.assertEqual(result["min"], 4)
+
+
+class BatteryTests(unittest.TestCase):
+    def setUp(self):
+        for name in ("battery_stats.json", "battery_log.csv"):
+            path = Path(decky_stub.DECKY_PLUGIN_SETTINGS_DIR) / name
+            if path.exists():
+                path.unlink()
+
+    def _supply(self, directory, **values):
+        supply = Path(directory) / "BAT0"
+        supply.mkdir(exist_ok=True)
+        for key, value in {"type": "Battery", **values}.items():
+            (supply / key).write_text(f"{value}\n")
+        return str(Path(directory) / "*")
+
+    def test_read_battery_power_and_charge_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._supply(directory, status="Discharging", capacity=50, power_now=18000000,
+                                energy_now=7125000, energy_full=31301000, voltage_now=14500000)
+            snapshot = battery.read_battery(root)
+            self.assertEqual(snapshot["power_w"], 18.0)
+            self.assertAlmostEqual(snapshot["energy_wh"], 7.125)
+        with tempfile.TemporaryDirectory() as directory:
+            # No power_now / energy_now: derive from current and charge.
+            root = self._supply(directory, status="Discharging", capacity=50, current_now=1000000,
+                                voltage_now=15000000, charge_now=2000000, charge_full=4000000)
+            snapshot = battery.read_battery(root)
+            self.assertEqual(snapshot["power_w"], 15.0)
+            self.assertEqual(snapshot["full_wh"], 60.0)
+
+    def test_integrates_only_while_discharging(self):
+        readings = []
+        clock = [1000.0]
+        logger = battery.BatteryLogger(reader=lambda: readings[-1], clock=lambda: clock[0])
+        logger.set_context("123", "Game", "p1", "Perfil 1")
+        for power in (10.0, 20.0):
+            readings.append({"status": "Discharging", "capacity": 80, "power_w": power,
+                             "energy_wh": 40.0, "full_wh": 50.0})
+            logger.sample()
+            clock[0] += 10
+        entry = logger.stats["entries"]["123|p1"]
+        self.assertEqual(entry["seconds"], 10)
+        self.assertAlmostEqual(entry["energyWh"], 15 * 10 / 3600)
+
+        # Charging and long gaps (suspend) add nothing.
+        readings.append({"status": "Charging", "capacity": 80, "power_w": 30.0, "energy_wh": 40.0, "full_wh": 50.0})
+        logger.sample()
+        clock[0] += 10
+        readings.append({"status": "Discharging", "capacity": 80, "power_w": 10.0, "energy_wh": 40.0, "full_wh": 50.0})
+        logger.sample()
+        clock[0] += battery.MAX_GAP_S + 1
+        logger.sample()
+        self.assertEqual(logger.stats["entries"]["123|p1"]["seconds"], 10)
+
+        # A new profile starts its own entry and session.
+        logger.set_context("123", "Game", "p2", "Perfil 2")
+        logger.sample()
+        clock[0] += 10
+        logger.sample()
+        self.assertEqual(logger.stats["entries"]["123|p2"]["seconds"], 10)
+        summary = logger.summary("123")
+        self.assertEqual(len(summary["entries"]), 2)
+        self.assertEqual(summary["session"]["profileId"], "p2")
+
+        logger.reset("123")
+        self.assertEqual(logger.summary("123")["entries"], [])
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ export interface ProfilesData {
   defaults: Record<Mode, string>;
   profiles: Profile[];
   games: Record<string, GameEntry>;
-  settings: { autoApply: boolean };
+  settings: { autoApply: boolean; batteryLog: boolean };
   state: { lastApplied: string | null; lastResult: string };
 }
 
@@ -103,4 +103,31 @@ export interface LsfgCheck {
   problem: string | null;
   fixable: boolean;
   ready: boolean;
+}
+
+export interface BatterySnapshot {
+  status: string;
+  capacity: number | null;
+  power_w: number | null;
+  energy_wh: number | null;
+  full_wh: number | null;
+}
+
+/** Discharge accumulated for one (game, profile) pair. */
+export interface BatteryEntry {
+  appid: string;
+  game: string;
+  profileId: string;
+  profile: string;
+  seconds: number;
+  energyWh: number;
+  lastAt: number | null;
+}
+
+export interface BatterySummary {
+  enabled: boolean;
+  battery: BatterySnapshot | null;
+  session: { appid: string; profileId: string; profile: string; startedAt: number; seconds: number; energyWh: number } | null;
+  entries: BatteryEntry[];
+  logPath: string;
 }

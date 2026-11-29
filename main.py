@@ -17,12 +17,14 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import detect, fsr, integrations, limits, store
+from game_profiles import battery, detect, fsr, integrations, limits, store
 
 
 class Plugin:
     watcher = None
+    battery = None
     _task = None
+    _battery_task = None
 
     # ---- data ---------------------------------------------------------
 
@@ -30,7 +32,26 @@ class Plugin:
         return store.load()
 
     async def save_data(self, data):
-        return store.save(data)
+        saved = store.save(data)
+        if self.battery is not None:
+            self.battery.enabled = bool(saved.get("settings", {}).get("batteryLog", True))
+        return saved
+
+    # ---- battery log --------------------------------------------------
+
+    async def set_battery_context(self, appid, game, profile_id, profile_name):
+        if self.battery is not None:
+            self.battery.set_context(appid, game, profile_id, profile_name)
+
+    async def get_battery(self, appid=None):
+        if self.battery is None:
+            return None
+        return self.battery.summary(appid)
+
+    async def reset_battery_stats(self, appid=None):
+        if self.battery is None:
+            return False
+        return self.battery.reset(appid)
 
     async def get_state(self):
         if self.watcher is None:
@@ -77,18 +98,33 @@ class Plugin:
                 decky.logger.error(f"game-profiles: watcher error: {error}")
             await asyncio.sleep(detect.POLL_INTERVAL_S)
 
+    async def _sample_battery(self):
+        while True:
+            try:
+                await asyncio.get_event_loop().run_in_executor(None, self.battery.sample)
+            except Exception as error:
+                decky.logger.error(f"game-profiles: battery sample error: {error}")
+            await asyncio.sleep(battery.SAMPLE_INTERVAL_S)
+
     async def _main(self):
         self.watcher = detect.ModeWatcher()
-        store.load()  # warm up defaults; the file is written on first save
+        data = store.load()  # warm up defaults; the file is written on first save
+        self.battery = battery.BatteryLogger()
+        self.battery.enabled = bool(data.get("settings", {}).get("batteryLog", True))
         decky.logger.info(
             f"Game Profiles started: mode={self.watcher.snapshot()['mode']}"
         )
         self._task = asyncio.get_event_loop().create_task(self._watch())
+        self._battery_task = asyncio.get_event_loop().create_task(self._sample_battery())
 
     async def _unload(self):
-        if self._task:
-            self._task.cancel()
-            self._task = None
+        for task in (self._task, self._battery_task):
+            if task:
+                task.cancel()
+        self._task = None
+        self._battery_task = None
+        if self.battery is not None:
+            self.battery.flush()
         decky.logger.info("Game Profiles unloaded")
 
     async def _uninstall(self):

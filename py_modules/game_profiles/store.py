@@ -64,7 +64,7 @@ DEFAULT_DATA = {
     },
     "profiles": DEFAULT_PROFILES,
     "games": {},
-    "settings": {"autoApply": True},
+    "settings": {"autoApply": True, "batteryLog": True},
     "state": {"lastApplied": None, "lastResult": "Sin aplicar todavía"},
 }
 
@@ -163,8 +163,9 @@ def normalize_data(raw):
             data["games"][str(appid)] = entry
 
     settings = source.get("settings") if isinstance(source.get("settings"), dict) else {}
-    if isinstance(settings.get("autoApply"), bool):
-        data["settings"]["autoApply"] = settings["autoApply"]
+    for key in ("autoApply", "batteryLog"):
+        if isinstance(settings.get(key), bool):
+            data["settings"][key] = settings[key]
 
     state = source.get("state") if isinstance(source.get("state"), dict) else {}
     for key in ("lastApplied", "lastResult"):

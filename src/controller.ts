@@ -10,6 +10,7 @@ import type {
   GameEntry,
   Mode,
   ApplyNote,
+  BatterySummary,
   LsfgCheck,
   ModeState,
   Profile,
@@ -37,6 +38,9 @@ const callPluginMethod = (pluginName: string, method: string, ...args: any[]) =>
   deckyBackend().call("loader/call_plugin_method", pluginName, method, ...args);
 const getPlugins = (): Promise<Array<{ name: string }>> => deckyBackend().call("loader/get_plugins");
 const backendLog = callable<[string, string], void>("log");
+const setBatteryContext = callable<[string, string, string, string], void>("set_battery_context");
+const getBattery = callable<[string | null], BatterySummary | null>("get_battery");
+const resetBatteryStats = callable<[string | null], boolean>("reset_battery_stats");
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
@@ -298,6 +302,10 @@ class Controller {
       return;
     }
 
+    // Battery drain is attributed to the profile in effect for this game and
+    // mode, whether or not it is applied automatically.
+    setBatteryContext(appid, this.currentGameName(), profile.id, profile.name).catch(() => {});
+
     // Auto-apply can be disabled; manual and settings changes still apply.
     if (!data.settings.autoApply && reason !== "manual" && reason !== "settings") {
       this.set({
@@ -518,8 +526,26 @@ class Controller {
 
   async setAutoApply(enabled: boolean) {
     if (!this.state.data) return;
-    await this.commit({ ...this.state.data, settings: { autoApply: enabled } });
+    await this.commit({ ...this.state.data, settings: { ...this.state.data.settings, autoApply: enabled } });
     if (enabled) this.requestApply("settings");
+  }
+
+  async setBatteryLog(enabled: boolean) {
+    if (!this.state.data) return;
+    await this.commit({ ...this.state.data, settings: { ...this.state.data.settings, batteryLog: enabled } });
+  }
+
+  async batterySummary(appid: string | null): Promise<BatterySummary | null> {
+    try {
+      return await getBattery(appid);
+    } catch (error) {
+      this.log(`battery summary failed: ${error}`, "warning");
+      return null;
+    }
+  }
+
+  async resetBattery(appid: string | null) {
+    await resetBatteryStats(appid);
   }
 
   async updateProfile(id: string, patch: Partial<Profile>) {

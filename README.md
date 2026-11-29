@@ -59,6 +59,16 @@ La resolución de un perfil se aplica automáticamente cuando se lanza el juego,
 
 La aplicación se dispara al iniciar el plugin, al cambiar de modo, al lanzar un juego y mediante el botón **Aplicar ahora**. El interruptor **Aplicar automáticamente** desactiva los disparos por modo/juego (el botón manual sigue funcionando). Las llamadas se serializan para que no se solapen. Los cambios en los sliders se aplican con *debounce* (~400 ms) para no escribir en cada tick.
 
+## Registro de batería
+
+Con **Registrar consumo de batería** activado (por defecto), el backend lee `/sys/class/power_supply/BAT*` cada 10 s mientras el dispositivo se descarga e integra la potencia en energía consumida, acumulada por **juego y perfil**. Así se pueden comparar perfiles sin vaciar la batería de una vez: cada rato jugado con un perfil suma a su media. No se cuenta el tiempo cargando ni los huecos de más de 30 s (suspensión).
+
+El panel muestra el consumo actual, el tiempo restante estimado, la sesión en curso y, para el juego abierto, cada perfil con su consumo medio (W), % de batería por hora y autonomía estimada con carga completa. Las medias con menos de 10 minutos medidos se marcan como "pocos datos".
+
+En el directorio de ajustes del plugin:
+- `battery_stats.json`: los acumulados que muestra el panel.
+- `battery_log.csv`: cada muestra (hora, juego, perfil, estado, %, W, Wh) para analizarla fuera; rota a `battery_log.1.csv` al pasar de 5 MB.
+
 ## Requisitos
 
 - Decky Loader con API v1.
