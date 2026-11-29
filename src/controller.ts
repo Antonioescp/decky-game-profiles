@@ -641,15 +641,17 @@ class Controller {
       const forcedMax =
         acProfiles && Boolean(advanced.maxTdpOnAcPower) ? ` (${t("SimpleDeckyTDP fuerza el máximo en AC")})` : "";
 
-      if (remote.enableTdpProfiles !== true) {
-        await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
-      }
+      const enabling = remote.enableTdpProfiles !== true;
+      if (enabling) await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
       const persisted = await this.callOther(["tdp"], "persist_tdp", safeTdp, profileId);
       if (persisted.ok) {
         const check = await this.callOther(["tdp"], "get_settings");
         const stored = (check.result as any)?.tdpProfiles?.[profileId];
         if (stored?.tdp === safeTdp) {
           const extras = await this.applySdtdpExtras(sdtdp, profileId, stored);
+          const after = await this.callOther(["tdp"], "get_settings");
+          const profiles = (after.result as any)?.tdpProfiles;
+          if (after.ok && profiles && typeof profiles === "object") this.syncSdtdpPanel(profiles, enabling);
           // With "max TDP on AC" SimpleDeckyTDP changes the TDP on purpose: leave it.
           if (guard && !forcedMax) this.guardTdp(profileId, safeTdp, () => this.applyTdp(appid, tdp, ac, sdtdp, false));
           const extraNote =
@@ -760,27 +762,64 @@ class Controller {
     if (!saved.ok || !(saved.result as any)?.success) {
       return `LSFG error: ${(saved.result as any)?.error || t("no se pudo guardar")}`;
     }
-    this.reloadLsfgPanel();
+    this.reloadFrontend(/lsfg|lossless/i);
     return label;
   }
 
   /**
-   * decky-lsfg-vk renders its panel once (alwaysRender) and reads its config
-   * only on mount, so it keeps showing old values and, worse, saves them back
-   * with the next change made there. Re-importing its frontend makes it read
-   * the config again; its backend is not touched.
+   * SimpleDeckyTDP loads its settings into a module-level Redux store when it
+   * starts. The refresh it does on opening its panel throws (it spreads an
+   * object as arguments), so the panel keeps showing the values from when
+   * Steam started, and it saves that stale copy back on every game change.
+   * Reloading its frontend is not an option: a fresh instance does not know
+   * it is on AC until Steam reports a battery change, and applies its battery
+   * profile meanwhile. Instead, hand its store the profiles from its own
+   * settings file. Its root component is `<Provider store={store}>` with no
+   * hooks, so calling it yields the store.
+   *
+   * The action makes SimpleDeckyTDP save the (now fresh) profiles and apply
+   * its active one, i.e. what was just persisted. Every profile is sent, not
+   * only the one changed, so that save cannot write stale values back.
    */
-  private reloadLsfgPanel() {
+  private syncSdtdpPanel(profiles: Record<string, unknown>, enabledProfiles: boolean) {
     try {
       const loader = (window as any).DeckyPluginLoader;
-      const plugin = loader?.plugins?.find((item: any) => /lsfg|lossless/i.test(String(item?.name)));
-      if (!plugin || typeof loader.importPlugin !== "function") return;
+      const plugin = loader?.plugins?.find((item: any) => /simpledeckytdp|simple decky tdp/i.test(String(item?.name)));
+      const root = plugin?.content;
+      const rendered = typeof root?.type === "function" ? root.type(root.props ?? {}) : null;
+      const store = rendered?.props?.store;
+      if (typeof store?.dispatch !== "function" || !store.getState?.()?.settings?.tdpProfiles) {
+        this.log("SimpleDeckyTDP store not found: its panel may show old values", "warning");
+        return;
+      }
+      store.dispatch({ type: "settings/updateTdpProfiles", payload: profiles });
+      if (enabledProfiles) store.dispatch({ type: "settings/setEnableTdpProfiles", payload: true });
+    } catch (error) {
+      this.log(`could not sync SimpleDeckyTDP's panel: ${error}`, "warning");
+    }
+  }
+
+  /**
+   * Re-import another plugin's frontend so its panel reads its settings
+   * again; its backend is not touched. Decky imports with a cache-busting
+   * query, so the plugin starts with fresh module state. decky-lsfg-vk needs
+   * it: it renders once (alwaysRender) and reads its config only on mount,
+   * then saves that stale copy back with the next change made there.
+   * Returns whether a reload was started.
+   */
+  private reloadFrontend(name: RegExp): boolean {
+    try {
+      const loader = (window as any).DeckyPluginLoader;
+      const plugin = loader?.plugins?.find((item: any) => name.test(String(item?.name)));
+      if (!plugin || typeof loader.importPlugin !== "function") return false;
       loader.unloadPlugin?.(plugin.name);
       Promise.resolve(loader.importPlugin(plugin.name, plugin.version)).catch((error: unknown) =>
         this.log(`could not reload ${plugin.name}: ${error}`, "warning"),
       );
+      return true;
     } catch (error) {
-      this.log(`could not reload the LSFG panel: ${error}`, "warning");
+      this.log(`could not reload a plugin frontend: ${error}`, "warning");
+      return false;
     }
   }
 
