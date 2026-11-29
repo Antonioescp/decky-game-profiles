@@ -1,19 +1,15 @@
-# Catálogo comunitario
+# Community catalog
 
-Perfiles compartidos por usuarios de Decky Game Profiles. El plugin los muestra en **Perfiles compartidos → Catálogo comunitario**, con los del juego abierto primero.
+Profiles shared by Decky Game Profiles users. The plugin lists them under **Shared profiles → Community catalog**, the running game's first.
 
-## Cómo añadir un perfil
+## Adding a profile
 
-- **Desde el plugin:** *Compartir perfil → Publicar en el catálogo* abre un issue con el código ya rellenado. Hace falta una cuenta de GitHub. El workflow `Catalog` lo revisa automáticamente:
-  - Si pasa, lo publica y cierra el issue.
-  - Si no, comenta qué falló y espera a un mantenedor. Editar el issue con un código nuevo lo revisa otra vez.
+- **From the plugin:** *Share profile → Publish to the catalog* opens an issue with the code filled in (needs a GitHub account). The `Catalog` workflow reviews it: if it passes it is published and the issue closed; otherwise the problems are commented and a maintainer decides. Editing the issue with a new code reviews it again.
+- **By PR:** add the profile's JSON (what *Save file* writes) as `profiles/<appid>/<name>.json`, lowercase letters, digits and dashes only. `python3 scripts/catalog.py add < file` places it for you.
 
-  Las reglas están en el README principal.
-- **Por PR:** añade el JSON del perfil (el archivo que guarda *Guardar archivo*) en `profiles/<appid>/<nombre>.json`. El nombre lleva solo minúsculas, números y guiones. Con `python3 scripts/catalog.py add < archivo` se coloca solo.
+Do not edit `index.json` or `games/`: `python3 scripts/catalog.py build` (and the workflow, on push) generates them.
 
-No edites `index.json` ni `games/`: los genera `python3 scripts/catalog.py build` (y el workflow, al hacer push).
+## Maintainers
 
-## Mantenedores
-
-- `catalog-approved`: publica un envío que no pasó la revisión automática.
-- `catalog-remove` (en el issue del envío): retira sus perfiles del catálogo.
+- `catalog-approved`: publish a submission that failed the automatic review.
+- `catalog-remove` (on the submission issue): take its profiles out of the catalog.

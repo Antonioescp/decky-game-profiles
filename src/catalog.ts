@@ -8,6 +8,6 @@ export const catalogUrl = (key: string) =>
 
 /** A new issue with the profile form filled in (GitHub prefills form fields by id). */
 export function submissionUrl(code: string, title: string, details: string) {
-  const query = new URLSearchParams({ template: "profile.yml", title: `[perfil] ${title}`, code, details });
+  const query = new URLSearchParams({ template: "profile.yml", title: `[profile] ${title}`, code, details });
   return `https://github.com/${CATALOG_REPO}/issues/new?${query.toString()}`;
 }

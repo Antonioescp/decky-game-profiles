@@ -122,7 +122,7 @@ def _portable_profile(profile):
     """The profile's settings without what only makes sense on this device."""
     normalized = store.normalize_profile({**(profile or {}), "id": "shared"}) or {}
     out = {key: normalized[key] for key in ("name", "modes", "tdp", "resolution", "fsr", "lsfg")}
-    out["name"] = _text(out["name"], MAX_NAME) or "Perfil"
+    out["name"] = _text(out["name"], MAX_NAME) or "Profile"
     if normalized.get("sdtdp"):
         out["sdtdp"] = normalized["sdtdp"]
     return out
@@ -186,14 +186,14 @@ def _normalize_battery(raw):
 def normalize_share(raw):
     """A clean share from untrusted input; raises ShareError when unusable."""
     if not isinstance(raw, dict):
-        raise ShareError("No es un perfil compartido.")
+        raise ShareError("This is not a shared profile.")
     version = raw.get("format")
     if not isinstance(version, int) or isinstance(version, bool):
-        raise ShareError("No es un perfil compartido.")
+        raise ShareError("This is not a shared profile.")
     if version > FORMAT:
-        raise ShareError("Perfil creado con una versión más nueva del plugin: actualízalo para importarlo.")
+        raise ShareError("Profile made with a newer version of the plugin: update it to import this one.")
     if not isinstance(raw.get("profile"), dict):
-        raise ShareError("El perfil compartido no tiene ajustes.")
+        raise ShareError("The shared profile has no settings.")
     plugin = _text(raw.get("plugin"), 20)
     return {
         "format": FORMAT,
@@ -215,39 +215,59 @@ def encode(share):
     return PREFIX + base64.urlsafe_b64encode(packed).decode("ascii").rstrip("=")
 
 
-def decode(text):
-    """The share in a code. The code may come with text around it."""
-    if not isinstance(text, str) or len(text) > MAX_CODE_CHARS * 2:
-        raise ShareError("El código es demasiado largo.")
-    match = CODE_PATTERN.search(text.replace("\n", "").replace(" ", ""))
-    if not match:
-        raise ShareError("No se encontró un código de perfil (empieza por GP1.).")
-    body = match.group(0)[len(PREFIX):]
+def _decode_code(code):
+    body = code[len(PREFIX):]
+    # One stray character glued at the end cannot be base64; drop it. Longer
+    # leftovers decode to bytes after the zlib stream, which are ignored.
+    if len(body) % 4 == 1:
+        body = body[:-1]
     if len(body) > MAX_CODE_CHARS:
-        raise ShareError("El código es demasiado largo.")
+        raise ShareError("The code is too long.")
     try:
         packed = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
         inflater = zlib.decompressobj()
         payload = inflater.decompress(packed, MAX_JSON_BYTES)
         if inflater.unconsumed_tail:
-            raise ShareError("El código es demasiado largo.")
+            raise ShareError("The code is too long.")
         raw = json.loads(payload.decode("utf-8"))
     except ShareError:
         raise
     except Exception:
-        raise ShareError("El código está incompleto o dañado.")
+        raise ShareError("The code is incomplete or damaged.")
     return normalize_share(raw)
+
+
+def decode(text):
+    """The share in a code. The code may come with text around it.
+
+    The code is read as written first; only if that fails are the lines
+    joined, for a code a chat wrapped. Joining first would glue the next
+    word onto the code.
+    """
+    if not isinstance(text, str) or len(text) > MAX_CODE_CHARS * 2:
+        raise ShareError("The code is too long.")
+    error = ShareError("No profile code found (it starts with GP1.).")
+    joined = re.sub(r"\s*\n\s*", "", text)
+    for candidate in dict.fromkeys((text, joined)):
+        match = CODE_PATTERN.search(candidate)
+        if not match:
+            continue
+        try:
+            return _decode_code(match.group(0))
+        except ShareError as problem:
+            error = problem
+    raise error
 
 
 def parse_text(text):
     """A share from a code or from a JSON document (a file's content)."""
     if isinstance(text, str) and text.lstrip().startswith("{"):
         if len(text.encode("utf-8")) > MAX_FILE_BYTES:
-            raise ShareError("El archivo es demasiado grande.")
+            raise ShareError("The file is too large.")
         try:
             raw = json.loads(text)
         except ValueError:
-            raise ShareError("El archivo no es JSON válido.")
+            raise ShareError("The file is not valid JSON.")
         return normalize_share(raw)
     return decode(text)
 
@@ -261,10 +281,10 @@ def share_dir(home=None):
 
 
 def slug(text):
-    # "Batería" -> "bateria": drop accents before dropping everything else.
+    # "Battery" -> "bateria": drop accents before dropping everything else.
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     value = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
-    return value[:50] or "perfil"
+    return value[:50] or "profile"
 
 
 def save_file(share, directory):
@@ -295,11 +315,11 @@ def list_files(directory):
         path = os.path.join(directory, name)
         try:
             if os.path.getsize(path) > MAX_FILE_BYTES:
-                raise ShareError("El archivo es demasiado grande.")
+                raise ShareError("The file is too large.")
             with open(path, "r", encoding="utf-8") as handle:
                 out.append({"file": name, "share": parse_text(handle.read())})
         except ShareError as error:
             out.append({"file": name, "error": str(error)})
         except (OSError, UnicodeDecodeError):
-            out.append({"file": name, "error": "No se pudo leer el archivo."})
+            out.append({"file": name, "error": "Could not read the file."})
     return out

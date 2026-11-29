@@ -1,23 +1,22 @@
-name: Compartir un perfil / Share a profile
-description: Propón un perfil para el catálogo comunitario. / Submit a profile to the community catalog.
-title: "[perfil] "
+name: Share a profile
+description: Submit a profile to the community catalog.
+title: "[profile] "
 labels: ["catalog-submission"]
 body:
   - type: markdown
     attributes:
       value: |
-        El plugin rellena el código al pulsar **Publicar en el catálogo**. Un mantenedor lo revisa y, al aprobarlo, se añade solo.
-        The plugin fills in the code when you press **Publish to the catalog**. A maintainer reviews it; once approved it is added automatically.
+        The plugin fills in the code when you press **Publish to the catalog**. The submission is reviewed automatically; if it passes, it is added and this issue is closed.
   - type: textarea
     id: code
     attributes:
-      label: Código del perfil / Profile code
-      description: Empieza por GP1. / Starts with GP1.
+      label: Profile code
+      description: Starts with GP1.
       render: text
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: Detalles / Details
-      description: Ajustes gráficos del juego, FPS obtenidos, etc. / In-game graphics settings, FPS you got, etc.
+      label: Details
+      description: In-game graphics settings, the FPS you got, etc.

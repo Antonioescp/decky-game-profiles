@@ -1,212 +1,124 @@
 # Decky Game Profiles
 
-Orquestador de perfiles de rendimiento para Decky Loader. Unifica en **un solo perfil** la configuración de:
+One profile per game and power state for [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader). A profile bundles:
 
-- **SimpleDeckyTDP** (TDP)
-- **Lossless Scaling / LSFG** (`decky-lsfg-vk`)
-- **FSR de Steam** (filtro de escalado de gamescope)
-- **Resolución máxima de juego** de Steam
+- **TDP** and advanced CPU/GPU options, through [SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
+- **Frame generation**, through decky-lsfg-vk (Lossless Scaling)
+- **Steam's FSR** scaling filter and sharpness
+- **Steam's maximum game resolution**
 
-Los perfiles se eligen según el modo (**batería**, **enchufado/AC** o **dock**) y se pueden guardar **por juego**, para cambiar todo el setup de una vez.
+It switches automatically by mode (**battery**, **plugged in**, **docked**) and by game, and measures power draw so you can compare profiles.
 
-## Modos
+<p>
+  <img src="docs/status.png" alt="Status: active profile, applied settings and battery runtime" width="280">
+  <img src="docs/editor.png" alt="Profile editor" width="280">
+  <img src="docs/power.png" alt="System power history" width="280">
+</p>
 
-| Modo | Detección |
-| --- | --- |
-| `docked` | Conector externo conectado en `/sys/class/drm/card*-*` (HDMI, DP, USB-C; se excluyen eDP/DSI/LVDS). Tiene prioridad sobre los demás. |
-| `ac` | Cualquier fuente de `/sys/class/power_supply/*` que no sea batería y tenga `online` a `1` (cubre `AC`, `ADP*`, `ACAD`, USB-C, etc.). |
-| `battery` | Resto de casos. |
+## Features
 
-El cambio de modo tiene un *debounce* de 2 s para evitar conmutaciones por hotplug. Probado pensando en ROG Ally X con SteamOS; también funciona en Steam Deck.
+- **Modes:** docked (an external display is connected) takes precedence over plugged in (AC), which takes precedence over battery. Changes are debounced for 2 s.
+- **Profiles:**
+  - A profile is **global** (any game, and usable as a mode's default) or **exclusive** to one game.
+  - Each game can pick its own profile for each mode; otherwise the mode's default is used.
+- **Applying:** the plugin applies the profile when it loads, when the mode or the game changes, and when you press *Apply now*. *Apply automatically* in *Settings* turns off the automatic part.
+- **Status:**
+  - Colored chips show what was applied: green when applied, yellow when a feature is off, red when a step failed.
+  - Below them, the active profile's runtime: on a full charge, and with the charge left now.
+- **System power:** the backend samples power every 10 s and adds it up per game and profile:
+  - On battery it records the whole system's draw.
+  - Plugged in it records the APU's draw.
 
-## Perfiles y juegos
+  The panel shows a chart, a comparison of profiles and estimated runtimes.
+- **Expert mode:** GPU mode or clock range, CPU boost, SMT, EPP and governor (SimpleDeckyTDP); LSFG performance mode and base FPS cap. Every option starts as *Unchanged*, so the other plugin keeps its own value until you set it.
+- **Languages:** English and Spanish. The first run follows Steam's language.
 
-Cada perfil guarda `tdp`, `resolution`, `fsr.{enabled,sharpness}` y `lsfg.{enabled,multiplier,flowScale}`, además de los modos en los que tiene sentido. El archivo `profiles.json` (en `DECKY_PLUGIN_SETTINGS_DIR`) contiene:
+## Sharing profiles
 
-```json
-{
-  "defaults": { "battery": "battery-endurance", "ac": "ac-performance", "docked": "docked-1080p" },
-  "profiles": [
-    {
-      "id": "battery-endurance",
-      "name": "Batería · Duración",
-      "modes": ["battery"],
-      "tdp": 10,
-      "resolution": "1280x720",
-      "fsr": { "enabled": true, "sharpness": 2 },
-      "lsfg": { "enabled": true, "multiplier": 2, "flowScale": 0.8 }
-    }
-  ],
-  "games": {
-    "123456789": {
-      "name": "Elden Ring",
-      "byMode": { "battery": "battery-endurance", "docked": "docked-1080p" }
-    }
-  },
-  "settings": { "autoApply": true }
-}
-```
+<img src="docs/import.png" alt="Import preview of a shared profile" width="560">
 
-La resolución de un perfil se aplica automáticamente cuando se lanza el juego, por lo que cada juego "recuerda" su resolución. Técnicamente el ajuste de Steam (`gamescope_game_resolution_global`) es **global**: si cambias de perfil manualmente dentro de un juego, el cambio afecta también a los demás hasta que se vuelva a aplicar su perfil.
+*Edit profile → Manage → Share profile* exports a profile with:
 
-## Cómo aplica
+- its settings;
+- its game;
+- the device it was tested on;
+- the average battery draw measured with it;
+- an optional note.
 
-1. El backend detecta el modo y el juego en ejecución, y resuelve el perfil: **asignación del juego → predeterminado del modo → primer perfil compatible**.
-2. **TDP**: llama a los métodos públicos de SimpleDeckyTDP a través del router del loader (`window.DeckyBackend.call("loader/call_plugin_method", plugin, método, ...args)`; el `callable()` de `@decky/api` solo llega al backend de este plugin). Lee `get_settings` y guarda con `persist_tdp(tdp, id)`, que fusiona esa clave y la aplica al momento. `id` es la clave que SimpleDeckyTDP sondea (cada 15 s por defecto): `appid`, o `appid-ac-power` si en AC tiene activada su opción *AC power profiles*; así los perfiles de batería y AC de un juego no se pisan. Solo usa sus métodos públicos: si SimpleDeckyTDP no responde, el TDP no se aplica y el indicador lo marca en rojo. Si guardas cambios desde la UI de SimpleDeckyTDP, su caché interna puede sobrescribirlo; vuelve a pulsar **Aplicar ahora**. Con *Always use Max TDP on AC power* activado, SimpleDeckyTDP fuerza el máximo en AC y el resultado lo indica. El valor se envía tal cual: es SimpleDeckyTDP quien lo ajusta al dispositivo. El slider usa el rango configurado en SimpleDeckyTDP, y el editor avisa si el valor queda fuera del rango que acepta el firmware.
-3. **LSFG**: con decky-lsfg-vk 0.12+ la configuración es un conjunto de perfiles con nombre y el *wrapper* `~/lsfg %command%` usa el actual. Se lee `get_lsfg_config`, se cambian solo `multiplier` (1 = desactivado) y `flow_scale`, y se guarda la configuración completa con `update_profile_config(perfil_actual, …)`, para no restablecer la ruta de la DLL ni otras opciones. No hay escritura directa de `conf.toml`: si decky-lsfg-vk no responde, el resultado lo indica.
-4. **FSR**: escribe los *atoms* de gamescope `GAMESCOPE_NEW_SCALING_FILTER` y `GAMESCOPE_FSR_SHARPNESS` por `xprop`, igual que Sharp Filter Selector.
-5. **Resolución**: escribe `gamescope_game_resolution_global` vía `SteamClient.Settings.SetSetting` (protobuf base64, campo 21012).
+It contains no ids, user names or paths. Two formats carry the same content:
 
-La aplicación se dispara al iniciar el plugin, al cambiar de modo, al lanzar un juego y mediante el botón **Aplicar ahora**. El interruptor **Aplicar automáticamente** desactiva los disparos por modo/juego (el botón manual sigue funcionando). Las llamadas se serializan para que no se solapen. Los cambios en los sliders se aplican con *debounce* (~400 ms) para no escribir en cada tick.
+- **Code:** `GP1.…`, zlib-compressed JSON in base64url, about 400 characters, to paste in a chat.
+- **File:** a readable `.json` in `~/game-profiles/`.
 
-## Modo básico y modo experto
+*Shared profiles* imports a pasted code or a file from that folder. The preview shows:
 
-En **Ajustes → Modo experto**:
+- the settings;
+- the device it was tested on, and whether it is the same model as yours;
+- the runtime estimates;
+- warnings: a TDP outside your firmware's range, a different device, or LSFG on.
 
-- **Básico**: el panel de siempre, con todas las secciones abiertas.
-- **Experto**: secciones y grupos plegables (recuerdan si estaban abiertos) y opciones avanzadas en el editor de perfiles:
-  - *Rendimiento* (SimpleDeckyTDP): modo de GPU (batería / equilibrado / rendimiento / frecuencia fija / rango en MHz), CPU boost, SMT, preferencia de energía (EPP) y governor. Solo se ofrecen las que el dispositivo soporta, y se escriben en la misma clave de perfil que el TDP.
-  - *Frame generation* (decky-lsfg-vk): modo rendimiento y límite de FPS base (`dxvk_frame_rate`, solo DirectX, se aplica al lanzar el juego).
+The backend validates everything imported, with the same bounds as your own profiles.
 
-Cada opción avanzada empieza en **Sin cambiar**: el perfil solo la toca si la configuras, y si no, el otro plugin conserva su valor. Volver al modo básico no las borra; el editor avisa cuando un perfil las tiene.
+### Community catalog
 
-## Registro de batería
+The catalog lives in [`catalog/`](catalog/) as static files served from GitHub. The plugin lists the running game's profiles, those tested on your device first, and keeps a copy for offline use.
 
-Con **Registrar consumo de batería** activado (por defecto), el backend lee `/sys/class/power_supply/BAT*` cada 10 s mientras el dispositivo se descarga e integra la potencia en energía consumida, acumulada por **juego y perfil**. Así se pueden comparar perfiles sin vaciar la batería de una vez: cada rato jugado con un perfil suma a su media. No se cuenta el tiempo cargando ni los huecos de más de 30 s (suspensión).
+*Publish to the catalog* opens a GitHub issue with the code filled in. The `Catalog` workflow (`scripts/catalog.py review`) publishes it automatically when all of these hold:
 
-El panel muestra el consumo actual, el tiempo restante estimado, la sesión en curso y, para el juego abierto, cada perfil con su consumo medio (W), % de batería por hora y autonomía estimada con carga completa. Las medias con menos de 10 minutos medidos se marcan como "pocos datos".
+- it names its game and device;
+- it has at least 10 minutes measured on battery;
+- its draw is plausible for its TDP: between 3 W and TDP × 1.3 + 10 W;
+- its name and note contain no links or email addresses;
+- the catalog has no profile with the same settings for that game and device;
+- the GitHub account is at least 7 days old and has sent no more than 5 submissions in 24 h. Collaborators and authors with approved profiles skip this check.
 
-El gráfico **Descarga** muestra, para los últimos 30 min, 1 h o 3 h, el % de batería y el consumo en W como dos gráficos apilados con el mismo eje de tiempo. Los cambios de perfil aparecen como líneas discontinuas con el nombre del perfil, y los tramos cargando dejan un hueco en el consumo. El backend guarda en memoria hasta 3 h de muestras (y las recupera del CSV al reiniciarse) y envía como máximo 120 puntos por serie.
+Otherwise the workflow comments the problems and adds `catalog-needs-review`. Maintainers can use two labels:
 
-En el directorio de ajustes del plugin:
-- `battery_stats.json`: los acumulados que muestra el panel.
-- `battery_log.csv`: cada muestra (hora, juego, perfil, estado, %, W, Wh) para analizarla fuera; rota a `battery_log.1.csv` al pasar de 5 MB.
+- `catalog-approved` publishes a submission anyway.
+- `catalog-remove` takes it out of the catalog.
 
-## Perfiles compartidos
+## How it applies
 
-Cualquier perfil se puede compartir desde **Editar perfil → Gestionar → Compartir perfil**. Lo que se comparte:
-- Los ajustes: TDP, resolución, FSR, LSFG y las opciones avanzadas de SimpleDeckyTDP.
-- El juego: el del perfil si es exclusivo, o el que está abierto.
-- El dispositivo donde se probó: modelo DMI y nombre legible, más el rango de TDP del firmware.
-- El consumo medio con batería y los minutos medidos, junto con la capacidad de la batería, para estimar la duración.
-- Una nota opcional.
+| Part | How |
+|---|---|
+| TDP | SimpleDeckyTDP's public RPC through the loader: `get_settings`, then `persist_tdp(tdp, id)` with `id` = appid (`appid-ac-power` with its AC profiles). The value is sent as is: SimpleDeckyTDP fits it to the device. |
+| LSFG | `get_lsfg_config`, then `update_profile_config` on decky-lsfg-vk's current profile, changing only the fields the profile sets. |
+| FSR | gamescope's `GAMESCOPE_NEW_SCALING_FILTER` / `GAMESCOPE_FSR_SHARPNESS` atoms via `xprop`. |
+| Resolution | `gamescope_game_resolution_global` via `SteamClient.Settings.SetSetting`. This setting is global, so it is re-applied when each game launches. |
 
-No incluye ids de perfil, nombres de usuario, rutas ni números de serie.
+Only the other plugins' public methods are used. If one of them is missing or answers with an unexpected API, that part is skipped and *Settings → Compatibility* explains why; the rest of the profile still applies.
 
-Hay dos formas de pasarlo:
-- **Código** `GP1.…` (JSON comprimido con zlib, en base64url) para pegar en un chat.
-- **Archivo** `.json` legible, guardado en `~/game-profiles/`.
-
-En **Perfiles compartidos** se pega un código o se elige uno de los archivos de `~/game-profiles/`. La vista previa muestra:
-- Los indicadores de los ajustes.
-- El dispositivo, marcando si es el mismo modelo.
-- La duración estimada.
-- Avisos: TDP fuera del rango del firmware, dispositivo distinto, o LSFG activo (requiere la opción de lanzamiento).
-
-Al importar se elige si el perfil es global o exclusivo del juego, y si se asigna a ese juego en sus modos. Todo lo que llega de fuera se valida en el backend (`share.py`) con los mismos límites que los perfiles propios, y se aplica un tamaño máximo al código descomprimido.
-
-### Catálogo comunitario
-
-**Perfiles compartidos → Catálogo comunitario** lista los perfiles publicados para el juego abierto, con los del mismo dispositivo primero. Fuera de un juego, lista los juegos que tienen perfiles.
-
-El catálogo son archivos estáticos en `catalog/` de este repositorio, servidos desde `raw.githubusercontent.com`. El repo y la rama están en `src/catalog.ts`.
-- El frontend los descarga con `fetchNoCors`.
-- El backend (`catalog.py`) los valida perfil por perfil y guarda la última copia buena, que se usa sin conexión.
-
-Para publicar, **Compartir perfil → Publicar en el catálogo** abre un issue con el formulario `profile.yml` y el código ya rellenado. Hace falta una cuenta de GitHub. El workflow `.github/workflows/catalog.yml` lo revisa solo (`scripts/catalog.py review`):
-- **Calidad:** el perfil tiene juego y dispositivo, al menos 10 minutos medidos con batería, y un consumo coherente con el TDP (entre 3 W y TDP × 1,3 + 10 W).
-- **Texto:** el nombre y la nota pueden decir cualquier cosa, salvo enlaces o correos.
-- **Duplicados:** no hay ya un perfil con los mismos ajustes para el mismo juego y dispositivo.
-- **Cuenta:** tiene al menos 7 días y no más de 5 envíos en 24 h. No se aplica a colaboradores ni a quien ya tiene perfiles aprobados.
-
-Si pasa, el workflow añade el perfil en `catalog/profiles/<appid>/<issue>-….json`, regenera `index.json` y `games/` y cierra el issue. Si no, comenta los problemas y le pone `catalog-needs-review`. Al editar el issue se revisa de nuevo.
-
-Las etiquetas de mantenedor:
-- `catalog-approved` publica el perfil aunque no haya pasado la revisión.
-- `catalog-remove` lo retira del catálogo.
-
-También se aceptan PR, que el workflow valida con `scripts/catalog.py check`. Detalles en `catalog/README.md`.
-
-## Compatibilidad
-
-Al cargar (y con **Ajustes → Compatibilidad → Volver a comprobar**) el plugin revisa Decky Loader, SimpleDeckyTDP y decky-lsfg-vk: la versión frente al rango soportado y, además, llamadas de solo lectura que confirman la API que usa (`get_settings`; `get_profiles` + `get_lsfg_config`). Así también detecta un fork o una versión con cambios incompatibles aunque el número parezca bueno.
-
-| Componente | Soportado | Probado con |
+| Component | Supported | Tested with |
 |---|---|---|
 | Decky Loader | 3.x | 3.3.1 |
 | SimpleDeckyTDP | 1.x | 1.0.7 |
-| decky-lsfg-vk | 0.12.x (perfiles con nombre) | 0.12.2 |
+| decky-lsfg-vk | 0.12.x | 0.12.2 |
 
-- **Compatible**: dentro del rango y la API responde como se espera.
-- **No probada**: versión más nueva que el rango, pero la API responde bien; se sigue aplicando.
-- **Incompatible**: versión más antigua o API inesperada. Esa parte del perfil **se omite** (para no escribir en un formato que no entiende) y aparece un aviso arriba del panel.
-- **No disponible**: no instalado o no responde; se aplica el resto del perfil.
+The version ranges live in `src/compat.ts`. Tested on a ROG Ally with SteamOS; it should also work on the Steam Deck.
 
-Los rangos están en `src/compat.ts`.
+## Install
 
-## Requisitos
+Download `decky-game-profiles-vX.Y.Z.zip` from [Releases](https://github.com/Antonioescp/decky-game-profiles/releases). Then go to *Decky Loader → Settings → Developer → Install plugin from ZIP file*.
 
-- Decky Loader con API v1.
-- SimpleDeckyTDP instalado (para TDP).
-- `decky-lsfg-vk` instalado (para Lossless Scaling).
-- SteamOS/gamescope para el filtro FSR y la resolución.
-
-Los plugins faltantes no rompen el funcionamiento: se registran avisos en el log y el resto de ajustes se aplican igual.
-
-## Desarrollo local
+## Development
 
 ```bash
 pnpm install
-./scripts/check.sh          # tsc + build + sintaxis Python + tests
+./scripts/check.sh                       # tsc, build, Python syntax, unit tests
+./scripts/deploy.sh deck@<device-ip>     # build and copy over SSH
+./scripts/pack.sh                        # out/decky-game-profiles.zip
+ssh deck@<device-ip> 'bash -s' < scripts/diagnose.sh   # detected mode, displays, FSR atoms, logs
 ```
 
-## Releases
+- **Data location:**
+  - Settings and power stats: `~/homebrew/settings/decky-game-profiles/`.
+  - Shared profile files: `~/game-profiles/`.
+- **Releases:**
+  1. Bump `version` in `package.json`.
+  2. Push a matching tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-1. Sube la versión en `package.json`.
-2. Crea el tag con esa versión y súbelo: `git tag v0.24.1 && git push origin v0.24.1`.
+  `.github/workflows/release.yml` runs the tests, builds the zip and publishes the release.
 
-El workflow `.github/workflows/release.yml` comprueba que el tag coincide con `package.json`, pasa los tests y genera el zip con `scripts/pack.sh`. Después publica la release en GitHub con el zip `decky-game-profiles-vX.Y.Z.zip`. Ese zip se instala desde **Decky Loader → Ajustes → Desarrollador → instalar desde ZIP**.
+## License
 
-## Probar en la consola
-
-Necesitas Decky Loader instalado y, para el despliegue por SSH, el **Modo desarrollador** con SSH habilitado (Steam > Ajustes > Sistema).
-
-**Opción A — ZIP (sin SSH):**
-
-```bash
-./scripts/pack.sh                 # genera out/decky-game-profiles.zip
-```
-
-Copia el ZIP a la consola y en Decky Loader ve a **Ajustes > Desarrollador > Instalar un plugin desde un archivo ZIP local**.
-
-**Opción B — SSH directo:**
-
-```bash
-./scripts/deploy.sh deck@192.168.1.50    # construye, copia y reinicia Decky
-```
-
-Instalado a mano, el plugin vive en `~/homebrew/plugins/decky-game-profiles/` (con `plugin.json`, `main.py`, `py_modules/` y `dist/index.js`). Si copias los archivos a mano, reinicia Decky con `sudo systemctl restart plugin_loader` y actívalo en **Ajustes > Complementos**.
-
-**Comprobar en el dispositivo:**
-
-```bash
-ssh deck@steamdeck.local 'bash -s' < scripts/diagnose.sh   # modo detectado, displays, átomos FSR, logs
-journalctl -b0 -u plugin_loader.service -f                 # log del backend en vivo
-cat ~/homebrew/settings/decky-game-profiles/profiles.json  # perfiles guardados
-```
-
-Lista de pruebas sugerida:
-
-1. Abrir el plugin en el menú rápido: debe mostrar el modo actual y un perfil activo.
-2. Desconectar/poner el cargador → la etiqueta de modo cambia en ~2-3 s (debounce) y, si **Aplicar automáticamente** está activo, se aplica el perfil del nuevo modo.
-3. Conectar el dock/monitor → el modo pasa a `docked` y se aplica su perfil.
-4. Pulsar **Aplicar ahora** y revisar el mensaje de resultado: debe reportar TDP, LSFG, FSR y resolución, con un aviso por cada pieza que falte.
-5. TDP: abrir SimpleDeckyTDP y comprobar que aparece un perfil para el `appid` con el vatio del perfil.
-6. LSFG: revisar `~/.config/lsfg-vk/conf.toml` o la UI de LSFG.
-7. FSR: en el menú rápido de Steam (Compatibilidad/Rendimiento) comprobar que el filtro de escalado cambió.
-8. Lanzar un juego, asignarle un perfil con **Guardar configuración del juego**, salir y volver a lanzarlo: debe aplicarse solo.
-
-## Limitaciones conocidas
-
-- La resolución de Steam es global (no se escribe el override por juego del VDF).
-- El filtro FSR se aplica a la sesión de gamescope activa; si gamescope se reinicia, vuelve a aplicarse en el siguiente evento (o con **Aplicar ahora**).
+BSD-3-Clause; see [LICENSE](LICENSE). Based on the [Decky plugin template](https://github.com/SteamDeckHomebrew/decky-plugin-template).

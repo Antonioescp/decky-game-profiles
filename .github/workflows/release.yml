@@ -42,5 +42,5 @@ jobs:
           zip="out/decky-game-profiles-$GITHUB_REF_NAME.zip"
           mv out/decky-game-profiles.zip "$zip"
           gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --notes "Instalar / Install: Decky Loader → Ajustes / Settings → Desarrollador / Developer → instalar desde ZIP / install plugin from ZIP." \
+            --notes "Install: Decky Loader → Settings → Developer → Install plugin from ZIP file." \
             --generate-notes

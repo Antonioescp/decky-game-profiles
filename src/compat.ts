@@ -49,7 +49,7 @@ export const RULES: Record<CompatId, CompatRule> = {
     min: "3.0.0",
     below: "4.0.0",
     tested: "3.3.1",
-    tooOld: "necesita Decky Loader 3 (API v2 y router de websocket).",
+    tooOld: "needs Decky Loader 3 (API v2 and websocket router).",
   },
   tdp: {
     id: "tdp",
@@ -58,7 +58,7 @@ export const RULES: Record<CompatId, CompatRule> = {
     min: "1.0.0",
     below: "2.0.0",
     tested: "1.0.7",
-    tooOld: "no tiene persist_tdp ni perfiles AC.",
+    tooOld: "has no persist_tdp nor AC profiles.",
   },
   lsfg: {
     id: "lsfg",
@@ -67,7 +67,7 @@ export const RULES: Record<CompatId, CompatRule> = {
     min: "0.12.0",
     below: "0.13.0",
     tested: "0.12.2",
-    tooOld: "usa la API anterior a los perfiles con nombre (0.12).",
+    tooOld: "uses the API from before named profiles (0.12).",
   },
 };
 
@@ -94,23 +94,23 @@ export function compareVersions(a: number[], b: number[]): number {
 export function evaluate(rule: CompatRule, version: string | null, installed: boolean, probe: string | null): CompatResult {
   const base = { id: rule.id, name: rule.name, version };
   if (!installed) {
-    return { ...base, status: "missing", message: t("No instalado: esta parte de los perfiles no tendrá efecto.") };
+    return { ...base, status: "missing", message: t("Not installed: this part of the profiles will have no effect.") };
   }
   if (probe === null) {
-    return { ...base, status: "missing", message: t("Instalado pero no responde.") };
+    return { ...base, status: "missing", message: t("Installed but not responding.") };
   }
   if (probe) {
-    return { ...base, status: "incompatible", message: t("API inesperada: {probe}", { probe }) };
+    return { ...base, status: "incompatible", message: t("Unexpected API: {probe}", { probe }) };
   }
   const parsed = parseVersion(version);
   if (!parsed) {
-    return { ...base, status: "untested", message: t("Versión desconocida; probado con {tested}.", { tested: rule.tested }) };
+    return { ...base, status: "untested", message: t("Unknown version; tested with {tested}.", { tested: rule.tested }) };
   }
   if (compareVersions(parsed, parseVersion(rule.min)!) < 0) {
     return {
       ...base,
       status: "incompatible",
-      message: t("Versión {version} demasiado antigua: {reason} Actualiza a {min} o superior.", {
+      message: t("Version {version} is too old: {reason} Update to {min} or later.", {
         version: version ?? "",
         reason: t(rule.tooOld),
         min: rule.min,
@@ -122,12 +122,12 @@ export function evaluate(rule: CompatRule, version: string | null, installed: bo
       ...base,
       status: "untested",
       message: t(
-        "Versión más nueva que las soportadas (probado con {tested}). Debería funcionar; si algo falla, avísalo.",
+        "Newer than the supported versions (tested with {tested}). It should work; report it if something fails.",
         { tested: rule.tested },
       ),
     };
   }
-  return { ...base, status: "ok", message: t("Compatible (probado con {tested}).", { tested: rule.tested }) };
+  return { ...base, status: "ok", message: t("Compatible (tested with {tested}).", { tested: rule.tested }) };
 }
 
 /** Integrations are skipped only when they could write data in the wrong format. */

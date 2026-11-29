@@ -34,18 +34,18 @@ class CatalogError(ValueError):
 
 def _load_json(text):
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_CATALOG_BYTES:
-        raise CatalogError("El catálogo es demasiado grande.")
+        raise CatalogError("The catalog is too large.")
     try:
         return json.loads(text)
     except ValueError:
-        raise CatalogError("El catálogo no es JSON válido.")
+        raise CatalogError("The catalog is not valid JSON.")
 
 
 def _check_format(document):
     if not isinstance(document, dict) or not isinstance(document.get("format"), int):
-        raise CatalogError("El catálogo no tiene el formato esperado.")
+        raise CatalogError("The catalog does not have the expected format.")
     if document["format"] > FORMAT:
-        raise CatalogError("El catálogo usa un formato más nuevo: actualiza el plugin.")
+        raise CatalogError("The catalog uses a newer format: update the plugin.")
 
 
 # ---- reading (plugin) -----------------------------------------------------------
@@ -57,7 +57,7 @@ def parse_index(text):
     _check_format(document)
     games = document.get("games")
     if not isinstance(games, dict):
-        raise CatalogError("El catálogo no tiene el formato esperado.")
+        raise CatalogError("The catalog does not have the expected format.")
     out = []
     for appid, game in list(games.items())[:MAX_GAMES]:
         if not str(appid).isdigit() or not isinstance(game, dict):
@@ -75,7 +75,7 @@ def parse_game(text, appid):
     document = _load_json(text)
     _check_format(document)
     if str(document.get("appid")) != appid or not isinstance(document.get("profiles"), list):
-        raise CatalogError("El catálogo no tiene el formato esperado.")
+        raise CatalogError("The catalog does not have the expected format.")
     out = []
     for entry in document["profiles"][:MAX_GAME_PROFILES]:
         if not isinstance(entry, dict) or not ENTRY_ID.match(str(entry.get("id", ""))):
@@ -96,7 +96,7 @@ def parse_game(text, appid):
 
 def _cache_path(directory, key):
     if key != "index" and not str(key).isdigit():
-        raise CatalogError("Juego no válido.")
+        raise CatalogError("Invalid game.")
     return os.path.join(directory, "catalog", f"{key}.json")
 
 
@@ -138,7 +138,7 @@ def build(root):
             path = os.path.join(folder, name)
             stem, extension = os.path.splitext(name)
             if extension != ".json" or not ENTRY_ID.match(f"{appid}/{stem}"):
-                problems.append(f"{appid}/{name}: nombre no válido (minúsculas, números y guiones, .json)")
+                problems.append(f"{appid}/{name}: invalid name (lowercase letters, digits and dashes, .json)")
                 continue
             try:
                 with open(path, "r", encoding="utf-8") as handle:
@@ -147,7 +147,7 @@ def build(root):
                 problems.append(f"{appid}/{name}: {error}")
                 continue
             if not item["game"] or item["game"]["appid"] != appid:
-                problems.append(f"{appid}/{name}: el perfil es de otro juego")
+                problems.append(f"{appid}/{name}: the profile belongs to another game")
                 continue
             games.setdefault(appid, []).append({"id": f"{appid}/{stem}", "share": item})
 
@@ -177,10 +177,10 @@ def add_submission(text, root, issue=None):
     """
     item = share.parse_text(text)
     if not item["game"]:
-        raise share.ShareError("El perfil no indica su juego: compártelo con el juego abierto.")
+        raise share.ShareError("The profile has no game: share it with the game running.")
     folder = os.path.join(root, "profiles", item["game"]["appid"])
     device = (item["device"] or {}).get("name", "")
-    base = share.slug(f"{device} {item['profile']['name']}")[:45].strip("-") or "perfil"
+    base = share.slug(f"{device} {item['profile']['name']}")[:45].strip("-") or "profile"
     if issue is not None:
         base = f"{int(issue)}-{base}"
     os.makedirs(folder, exist_ok=True)
@@ -241,27 +241,25 @@ def review(item, root, account_days=None, recent=0, trusted=False):
     """Problems that keep `item` from being published automatically ([] = publish)."""
     problems = []
     if not item["game"]:
-        problems.append("No indica el juego: compártelo con el juego abierto. / No game: share it with the game running.")
+        problems.append("No game: share it with the game running.")
     if not item["device"] or not item["device"].get("model"):
-        problems.append("No indica el dispositivo. / No device.")
+        problems.append("No device.")
     battery = item["battery"]
     if not battery:
-        problems.append("No tiene mediciones con batería. / No battery measurements.")
+        problems.append("No battery measurements.")
     else:
         if battery["minutes"] < MIN_MINUTES:
             problems.append(
-                f"Solo {battery['minutes']} min medidos con batería; hacen falta {MIN_MINUTES}. "
-                f"/ Only {battery['minutes']} min measured on battery; {MIN_MINUTES} needed."
+                f"Only {battery['minutes']} min measured on battery; {MIN_MINUTES} needed."
             )
         tdp = item["profile"]["tdp"]
         if battery["watts"] < MIN_WATTS or battery["watts"] > max_watts(tdp):
             problems.append(
-                f"El consumo medido ({battery['watts']} W) no es coherente con un TDP de {tdp} W. "
-                f"/ The measured draw ({battery['watts']} W) does not match a {tdp} W TDP."
+                f"The measured draw ({battery['watts']} W) does not match a {tdp} W TDP."
             )
-    for label, text in (("nombre / name", item["profile"]["name"]), ("nota / note", item["notes"])):
+    for label, text in (("name", item["profile"]["name"]), ("note", item["notes"])):
         if LINK.search(text or "") or EMAIL.search(text or ""):
-            problems.append(f"El campo {label} tiene enlaces o correos. / The {label} field has links or emails.")
+            problems.append(f"The {label} has links or email addresses.")
     if item["game"]:
         key = _settings_key(item)
         folder = os.path.join(root, "profiles", item["game"]["appid"])
@@ -272,17 +270,16 @@ def review(item, root, account_days=None, recent=0, trusted=False):
             except (OSError, share.ShareError):
                 continue
             if existing["game"] and _settings_key(existing) == key:
-                problems.append(f"Ya existe un perfil igual: {name}. / The same profile already exists: {name}.")
+                problems.append(f"The same profile already exists: {name}.")
                 break
     if not trusted:
         if account_days is not None and account_days < MIN_ACCOUNT_DAYS:
             problems.append(
-                f"La cuenta de GitHub tiene menos de {MIN_ACCOUNT_DAYS} días. "
-                f"/ The GitHub account is less than {MIN_ACCOUNT_DAYS} days old."
+                f"The GitHub account is less than {MIN_ACCOUNT_DAYS} days old."
             )
         if recent > MAX_DAILY_SUBMISSIONS:
             problems.append(
-                f"Más de {MAX_DAILY_SUBMISSIONS} envíos en 24 h. / More than {MAX_DAILY_SUBMISSIONS} submissions in 24 h."
+                f"More than {MAX_DAILY_SUBMISSIONS} submissions in 24 h."
             )
     return problems
 

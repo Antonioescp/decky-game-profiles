@@ -91,16 +91,15 @@ jobs:
           # Labels set with GITHUB_TOKEN do not trigger workflows, so this does not re-run "add".
           gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label catalog-approved --remove-label catalog-needs-review || true
           gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-            --comment "Revisado automáticamente y añadido al catálogo / Reviewed automatically and added to the catalog: \`$FILE\`"
+            --comment "Reviewed automatically and added to the catalog: \`$FILE\`"
       - name: Ask for a maintainer
         if: steps.review.outputs.ok == 'false'
         run: |
           {
-            echo "La revisión automática encontró problemas / The automatic review found problems:"
+            echo "The automatic review found problems:"
             echo
             jq -r '.problems[] | "- " + .' review.json
             echo
-            echo "Edita el issue con un código nuevo para revisarlo otra vez, o espera a un mantenedor."
             echo "Edit the issue with a new code to review it again, or wait for a maintainer."
           } > comment.md
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file comment.md
@@ -142,13 +141,13 @@ jobs:
           git pull --rebase && git push
           gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --remove-label catalog-needs-review || true
           gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-            --comment "Añadido al catálogo / Added to the catalog: \`$FILE\`"
+            --comment "Added to the catalog: \`$FILE\`"
       - name: Report a failure
         if: failure() && steps.add.outputs.error
         env:
           ERROR: ${{ steps.add.outputs.error }}
         run: |
-          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "No se pudo añadir / Could not add: $ERROR"
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Could not add the profile: $ERROR"
 
   remove:
     if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'catalog-remove'
@@ -163,7 +162,7 @@ jobs:
           python3 scripts/catalog.py remove --issue "$ISSUE" > removed.txt
           if [ ! -s removed.txt ]; then
             gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-              --body "No hay perfiles de este issue en el catálogo / No profiles from this issue in the catalog."
+              --body "No profiles from this issue in the catalog."
             exit 0
           fi
           python3 scripts/catalog.py build
@@ -173,7 +172,7 @@ jobs:
           git commit -m "catalog: remove profile from #$ISSUE"
           git pull --rebase && git push
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-            --body "Retirado del catálogo / Removed from the catalog: $(tr '\n' ' ' < removed.txt)"
+            --body "Removed from the catalog: $(tr '\n' ' ' < removed.txt)"
 
   build:
     if: github.event_name == 'push'

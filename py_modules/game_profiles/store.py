@@ -20,7 +20,7 @@ RESOLUTIONS = ("Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x
 DEFAULT_PROFILES = [
     {
         "id": "battery-endurance",
-        "name": "Batería · Duración",
+        "name": "Battery · Endurance",
         "modes": ["battery"],
         "tdp": 10,
         "resolution": "1280x720",
@@ -29,7 +29,7 @@ DEFAULT_PROFILES = [
     },
     {
         "id": "battery-performance",
-        "name": "Batería · Rendimiento",
+        "name": "Battery · Performance",
         "modes": ["battery"],
         "tdp": 17,
         "resolution": "1920x1080",
@@ -38,7 +38,7 @@ DEFAULT_PROFILES = [
     },
     {
         "id": "ac-performance",
-        "name": "Conectado · Rendimiento",
+        "name": "Plugged in · Performance",
         "modes": ["ac"],
         "tdp": 30,
         "resolution": "1920x1080",
@@ -66,7 +66,7 @@ DEFAULT_DATA = {
     "profiles": DEFAULT_PROFILES,
     "games": {},
     "settings": {"autoApply": True, "batteryLog": True, "viewMode": "basic", "sections": {}},
-    "state": {"lastApplied": None, "lastResult": "Sin aplicar todavía"},
+    "state": {"lastApplied": None, "lastResult": "Not applied yet"},
 }
 
 _lock = threading.Lock()

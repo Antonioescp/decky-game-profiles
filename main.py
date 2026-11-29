@@ -87,7 +87,7 @@ class Plugin:
         data = store.load()
         profile = next((item for item in data["profiles"] if item["id"] == profile_id), None)
         if profile is None:
-            raise share.ShareError("El perfil ya no existe.")
+            raise share.ShareError("The profile no longer exists.")
         # A game profile is shared with its game; a global one with the running game, if any.
         appid = profile.get("gameId") or (str(appid) if appid and str(appid).isdigit() else None)
         game = None
@@ -124,7 +124,7 @@ class Plugin:
             return {"ok": False, "error": str(error)}
         except OSError as error:
             decky.logger.warning(f"game-profiles: could not save share file: {error}")
-            return {"ok": False, "error": "No se pudo guardar el archivo."}
+            return {"ok": False, "error": "Could not save the file."}
 
     async def decode_share(self, text):
         try:
@@ -160,7 +160,7 @@ class Plugin:
         try:
             text, mtime = catalog.read_cache(store.settings_dir(), str(key))
             if text is None:
-                return {"ok": False, "error": "Sin conexión y sin copia guardada del catálogo."}
+                return {"ok": False, "error": "Offline and no saved copy of the catalog."}
             return {**self._catalog_result(str(key), text), "age": catalog.age_seconds(mtime)}
         except catalog.CatalogError as error:
             return {"ok": False, "error": str(error)}

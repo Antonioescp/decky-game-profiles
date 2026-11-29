@@ -37,4 +37,4 @@ PY
 rm -rf "$STAGE"
 
 echo "Created $OUT/$FOLDER.zip"
-echo "Copy it to the device and install it from Decky Loader > Ajustes > Desarrollador."
+echo "Copy it to the device and install it from Decky Loader > Settings > Developer."

@@ -86,6 +86,7 @@ type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 // shows each as a chip, red when that step failed, yellow when it left the
 // feature off.
 function toNote(text: string): ApplyNote {
+  // Notes arrive already translated, so match both languages.
   const failed = /error|no responde|no disponible|falló|not responding|unavailable|failed/i.test(text);
   const neutral = /sin cambios|unchanged/i.test(text);
   const off = !failed && /\boff\b/i.test(text);
@@ -144,7 +145,7 @@ class Controller {
     gameId: null,
     gameName: null,
     activeProfileId: null,
-    lastResult: "Cargando…",
+    lastResult: "Loading…",
     lastNotes: [],
     lsfgCheck: null,
     editor: { profileId: null },
@@ -217,7 +218,7 @@ class Controller {
       this.requestApply("load");
       this.refreshLsfgCheck();
     } catch (error) {
-      this.set({ lastResult: t("Error al cargar: {error}", { error: String(error) }) });
+      this.set({ lastResult: t("Could not load: {error}", { error: String(error) }) });
     }
 
     // Fallback: lifetime notifications are not always delivered on SteamOS.
@@ -253,9 +254,9 @@ class Controller {
   private currentGameName(): string {
     try {
       const app = (Router as any).MainRunningApp;
-      return app?.display_name || (app ? String(app.appid) : t("Escritorio"));
+      return app?.display_name || (app ? String(app.appid) : t("Desktop"));
     } catch {
-      return "Escritorio";
+      return "Desktop";
     }
   }
 
@@ -360,7 +361,7 @@ class Controller {
         await call("set_epp", { scalingDriver: driver, epp: sdtdp.epp }, profileId);
       }
     } catch (error) {
-      return t("SimpleDeckyTDP {error} falló", { error: String(error instanceof Error ? error.message : error) });
+      return t("SimpleDeckyTDP {error} failed", { error: String(error instanceof Error ? error.message : error) });
     }
     return written;
   }
@@ -382,7 +383,7 @@ class Controller {
   private skipped(id: CompatId, label: string) {
     const result = this.state.compat.find((item) => item.id === id);
     const name = `${result?.name ?? ""} ${result?.version ?? ""}`.trim();
-    return t("{label} omitido: {name} no compatible", { label, name });
+    return t("{label} skipped: {name} not compatible", { label, name });
   }
 
   /**
@@ -398,9 +399,9 @@ class Controller {
     try {
       plugins = (await getPlugins()) || [];
     } catch (error) {
-      loaderProbe = t("loader/get_plugins falló ({error})", { error: String(error) });
+      loaderProbe = t("loader/get_plugins failed ({error})", { error: String(error) });
     }
-    if (!(window as any).DeckyBackend?.call) loaderProbe = t("falta window.DeckyBackend");
+    if (!(window as any).DeckyBackend?.call) loaderProbe = t("window.DeckyBackend is missing");
     let loaderVersion: string | null = null;
     try {
       loaderVersion = await getLoaderVersion();
@@ -419,12 +420,12 @@ class Controller {
       const settings = await this.callOther(["tdp"], "get_settings");
       const value = settings.result as any;
       if (!settings.ok) tdpProbe = null;
-      else if (!value || typeof value !== "object") tdpProbe = t("get_settings no devuelve ajustes");
+      else if (!value || typeof value !== "object") tdpProbe = t("get_settings returns no settings");
       else if (
         value.tdpProfiles !== undefined &&
         (typeof value.tdpProfiles !== "object" || value.tdpProfiles === null)
       ) {
-        tdpProbe = t("tdpProfiles tiene otro formato");
+        tdpProbe = t("tdpProfiles has a different format");
       } else tdpProbe = "";
     }
     results.push(evaluate(RULES.tdp, tdp?.version ?? null, Boolean(tdp), tdpProbe));
@@ -441,13 +442,13 @@ class Controller {
       const configValue = (config.result as any)?.config;
       if (!profiles.ok && !config.ok) lsfgProbe = null;
       else if (!profiles.ok || !profilesValue?.success || typeof profilesValue.current_profile !== "string") {
-        lsfgProbe = t("sin perfiles con nombre (get_profiles)");
+        lsfgProbe = t("no named profiles (get_profiles)");
       } else if (
         !config.ok ||
         typeof configValue?.multiplier !== "number" ||
         typeof configValue?.flow_scale !== "number"
       ) {
-        lsfgProbe = t("get_lsfg_config sin multiplier / flow_scale");
+        lsfgProbe = t("get_lsfg_config without multiplier / flow_scale");
       } else lsfgProbe = "";
     }
     results.push(evaluate(RULES.lsfg, lsfg?.version ?? null, Boolean(lsfg), lsfgProbe));
@@ -507,7 +508,7 @@ class Controller {
   /**
    * Game assignment -> mode default -> any global profile available in the
    * mode. An assignment or default pointing at a profile not available in
-   * `mode` ("Disponible en") or belonging to another game is skipped.
+   * `mode` ("Available in") or belonging to another game is skipped.
    */
   resolveProfile(data: ProfilesData, mode: Mode, appid: string): Profile | null {
     const available = (id: string | undefined) =>
@@ -528,7 +529,7 @@ class Controller {
     const appid = this.currentGameId();
     const profile = this.resolveProfile(data, mode.mode, appid);
     if (!profile) {
-      this.set({ lastResult: t("No hay perfiles configurados") });
+      this.set({ lastResult: t("No profiles configured") });
       return;
     }
 
@@ -542,7 +543,7 @@ class Controller {
         activeProfileId: profile.id,
         gameId: appid,
         gameName: this.currentGameName(),
-        lastResult: `${profile.name} · ${t("aplicación automática desactivada")}`,
+        lastResult: `${profile.name} · ${t("automatic apply turned off")}`,
       });
       return;
     }
@@ -592,7 +593,7 @@ class Controller {
           notes.push(`FSR error: ${error}`);
         }
       } else {
-        notes.push(t("FSR sin cambios (perfil sin TDP)"));
+        notes.push(t("FSR unchanged (profile without TDP)"));
       }
 
       // 4. Resolution (global Steam maximum). "Native" must also be written,
@@ -621,7 +622,7 @@ class Controller {
     } catch (error) {
       // Allow the next mode/game event to retry the same profile.
       this.lastKey = "";
-      this.set({ lastResult: t("Error al aplicar: {error}", { error: String(error) }) });
+      this.set({ lastResult: t("Could not apply: {error}", { error: String(error) }) });
       throw error;
     } finally {
       this.set({ busy: false });
@@ -672,7 +673,7 @@ class Controller {
       const acProfiles = ac && Boolean(advanced.acPowerProfiles);
       const profileId = acProfiles ? `${appid}-ac-power` : appid;
       const forcedMax =
-        acProfiles && Boolean(advanced.maxTdpOnAcPower) ? ` (${t("SimpleDeckyTDP fuerza el máximo en AC")})` : "";
+        acProfiles && Boolean(advanced.maxTdpOnAcPower) ? ` (${t("SimpleDeckyTDP forces the maximum on AC")})` : "";
 
       const enabling = remote.enableTdpProfiles !== true;
       if (enabling) await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
@@ -688,15 +689,15 @@ class Controller {
           // With "max TDP on AC" SimpleDeckyTDP changes the TDP on purpose: leave it.
           if (guard && !forcedMax) this.guardTdp(profileId, safeTdp, () => this.applyTdp(appid, tdp, ac, sdtdp, false));
           const extraNote =
-            typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? ` + ${t("avanzado")}` : "";
+            typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? ` + ${t("advanced")}` : "";
           return done(forcedMax + extraNote);
         }
         this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId}`, "warning");
       }
-      return `TDP error: ${t("SimpleDeckyTDP no guardó el TDP")}`;
+      return `TDP error: ${t("SimpleDeckyTDP did not keep the TDP")}`;
     }
     // Only SimpleDeckyTDP's public RPC is used: its files are its own business.
-    return `TDP error: ${t("SimpleDeckyTDP no responde")}`;
+    return `TDP error: ${t("SimpleDeckyTDP is not responding")}`;
   }
 
   /**
@@ -713,19 +714,19 @@ class Controller {
     };
     try {
       const installed = await this.callOther(["lsfg", "lossless"], "check_lsfg_vk_installed");
-      if (!installed.ok) return result(t("decky-lsfg-vk no está instalado o no responde."));
+      if (!installed.ok) return result(t("decky-lsfg-vk is not installed or not responding."));
       if (!(installed.result as any)?.installed) {
-        return result(t("lsfg-vk no está instalado. Instálalo desde el plugin Decky LSFG-VK."));
+        return result(t("lsfg-vk is not installed. Install it from the Decky LSFG-VK plugin."));
       }
       const dll = await this.callOther(["lsfg", "lossless"], "check_lossless_scaling_dll");
       if (dll.ok && !(dll.result as any)?.detected) {
-        return result(t("No se encuentra Lossless.dll. Instala Lossless Scaling desde Steam."));
+        return result(t("Lossless.dll not found. Install Lossless Scaling from Steam."));
       }
       if (appid === "default") return result(null);
       const options = await readLaunchOptions(appid);
       if (options === null) return result(null); // unknown: do not warn
       if (!LSFG_LAUNCH_RE.test(options)) {
-        return result(t("Este juego no tiene ~/lsfg %command% en sus opciones de lanzamiento."), true);
+        return result(t("This game does not have ~/lsfg %command% in its launch options."), true);
       }
       return result(null, false, true);
     } catch (error) {
@@ -740,20 +741,20 @@ class Controller {
     if (appid === "default") return false;
     const options = await readLaunchOptions(appid);
     if (options === null) {
-      toaster.toast({ title: "Game Profiles", body: t("No se pudieron leer las opciones de lanzamiento") });
+      toaster.toast({ title: "Game Profiles", body: t("Could not read the launch options") });
       return false;
     }
     try {
       (SteamClient as any).Apps.SetAppLaunchOptions(Number(appid), withLsfgWrapper(options));
     } catch (error) {
       this.log(`could not set launch options: ${error}`, "error");
-      toaster.toast({ title: "Game Profiles", body: t("No se pudieron guardar las opciones de lanzamiento") });
+      toaster.toast({ title: "Game Profiles", body: t("Could not save the launch options") });
       return false;
     }
     // Steam updates appDetailsStore asynchronously.
     await new Promise((resolve) => setTimeout(resolve, 500));
     await this.refreshLsfgCheck();
-    toaster.toast({ title: "Game Profiles", body: t("Opción añadida. Reinicia el juego para activar LSFG.") });
+    toaster.toast({ title: "Game Profiles", body: t("Option added. Restart the game to enable LSFG.") });
     return true;
   }
 
@@ -761,7 +762,7 @@ class Controller {
     const current = await this.callOther(["lsfg", "lossless"], "get_lsfg_config");
     const config = (current.result as any)?.config;
     if (!current.ok || !(current.result as any)?.success || !config || typeof config !== "object") {
-      return `LSFG: ${t("decky-lsfg-vk no responde")}`;
+      return `LSFG: ${t("decky-lsfg-vk is not responding")}`;
     }
 
     const multiplier = profile.lsfg.enabled ? Math.max(2, Math.round(profile.lsfg.multiplier)) : 1;
@@ -788,7 +789,7 @@ class Controller {
       ? await this.callOther(["lsfg", "lossless"], "update_profile_config", currentProfile, next)
       : await this.callOther(["lsfg", "lossless"], "update_lsfg_config", next);
     if (!saved.ok || !(saved.result as any)?.success) {
-      return `LSFG error: ${(saved.result as any)?.error || t("no se pudo guardar")}`;
+      return `LSFG error: ${(saved.result as any)?.error || t("could not save")}`;
     }
     this.reloadFrontend(/lsfg|lossless/i);
     return label;
@@ -865,7 +866,7 @@ class Controller {
     if (enabled) this.requestApply("settings");
   }
 
-  /** Switching to expert opens "Ajustes" so the toggle just used stays in view. */
+  /** Switching to expert opens "Settings" so the toggle just used stays in view. */
   async setViewMode(viewMode: ViewMode) {
     if (!this.state.data) return;
     const settings = this.state.data.settings;
@@ -935,7 +936,7 @@ class Controller {
     let data = this.state.data;
     const profiles = data.profiles.map((profile) => (profile.id === id ? { ...profile, ...patch } : profile));
 
-    // Modes removed from "Disponible en": drop this profile's game assignments
+    // Modes removed from "Available in": drop this profile's game assignments
     // in those modes and hand their defaults to another profile available there.
     const before = data.profiles.find((profile) => profile.id === id);
     const removed = patch.modes && before ? before.modes.filter((mode) => !patch.modes!.includes(mode)) : [];
@@ -949,7 +950,7 @@ class Controller {
         if (!replacement) {
           toaster.toast({
             title: "Game Profiles",
-            body: t("Es el único perfil global disponible en {mode}: crea o habilita otro antes de quitarlo.", {
+            body: t("It is the only global profile available in {mode}: create or enable another before removing it.", {
               mode: t(MODE_LABELS[mode]),
             }),
           });
@@ -1068,8 +1069,8 @@ class Controller {
       ...structuredClone(base),
       id: makeId(),
       name: source
-        ? `${source.name} (${t("copia")})`
-        : t("Nuevo perfil {mode}", { mode: t(MODE_LABELS[mode]) }),
+        ? `${source.name} (${t("copy")})`
+        : t("New {mode} profile", { mode: t(MODE_LABELS[mode]) }),
       modes: source ? [...source.modes] : [mode],
     };
     if (!source) delete profile.gameId;
@@ -1122,7 +1123,7 @@ class Controller {
 
     const others = data.profiles.filter((profile) => profile.id !== id && isGlobal(profile));
     if (!others.length) {
-      toaster.toast({ title: "Game Profiles", body: t("Es el único perfil global: crea otro antes de hacerlo exclusivo.") });
+      toaster.toast({ title: "Game Profiles", body: t("It is the only global profile: create another before making it exclusive.") });
       return;
     }
     const defaults = { ...data.defaults };

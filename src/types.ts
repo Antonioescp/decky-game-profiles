@@ -6,8 +6,8 @@ export type ViewMode = "basic" | "expert";
 export const MODES: Mode[] = ["battery", "ac", "docked"];
 
 export const MODE_LABELS: Record<Mode, string> = {
-  battery: "Batería",
-  ac: "Enchufado (AC)",
+  battery: "Battery",
+  ac: "Plugged in (AC)",
   docked: "Dock (HDMI/DP)",
 };
 

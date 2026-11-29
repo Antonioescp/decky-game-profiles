@@ -173,7 +173,7 @@ function Chart({
 }
 
 const CAPACITY: Series = {
-  title: "Batería (%)",
+  title: "Battery (%)",
   value: (point) => point.capacity,
   format: (value) => `${Math.round(value)}%`,
   axis: (value) => `${Math.round(value)}%`,
@@ -187,7 +187,7 @@ const CAPACITY: Series = {
 };
 
 const POWER: Series = {
-  title: "Consumo (W)",
+  title: "Power (W)",
   value: (point) => point.power,
   format: (value) => `${value.toFixed(value >= 10 ? 0 : 1)} W`,
   axis: (value) => `${Math.round(value)} W`,
@@ -197,12 +197,12 @@ const POWER: Series = {
 
 function formatAgo(seconds: number) {
   const time = seconds >= 3600 ? `${Math.round(seconds / 3600)} h` : `${Math.round(seconds / 60)} min`;
-  return t("hace {time}", { time });
+  return t("{time} ago", { time });
 }
 
 export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seconds: number }) {
   if (points.length < 2) {
-    return <div style={{ fontSize: 11, color: MUTED }}>{t("Aún no hay suficientes muestras para el gráfico.")}</div>;
+    return <div style={{ fontSize: 11, color: MUTED }}>{t("Not enough samples for the chart yet.")}</div>;
   }
   const end = points[points.length - 1].t;
   const start = end - seconds;
@@ -218,13 +218,13 @@ export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seco
             <svg width={16} height={6} style={{ marginRight: 4 }}>
               <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} />
             </svg>
-            {t("Batería (sistema)")}
+            {t("Battery (system)")}
           </span>
           <span>
             <svg width={16} height={6} style={{ marginRight: 4 }}>
               <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} strokeDasharray="4 3" />
             </svg>
-            {t("Cargador (solo APU)")}
+            {t("Charger (APU only)")}
           </span>
         </div>
       )}
@@ -239,7 +239,7 @@ export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seco
         }}
       >
         <span>{formatAgo(seconds)}</span>
-        <span>{t("ahora")}</span>
+        <span>{t("now")}</span>
       </div>
     </div>
   );

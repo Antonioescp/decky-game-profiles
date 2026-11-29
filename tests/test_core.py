@@ -363,11 +363,13 @@ class ShareTests(unittest.TestCase):
         )
 
     def test_code_roundtrip_without_private_fields(self):
-        built = self.build(notes="Gráficos en medio", plugin="0.21.0")
+        built = self.build(notes="Medium graphics", plugin="0.21.0")
         code = share.encode(built)
         self.assertTrue(code.startswith("GP1."))
         self.assertLess(len(code), 600)
-        decoded = share.decode(f"Mira mi perfil: {code} saludos")
+        decoded = share.decode(f"Check my profile: {code} cheers")
+        # A chat may wrap a long code over several lines.
+        self.assertEqual(share.decode(f"Mine:\n{code[:200]}\n{code[200:]}\nbye"), built)
         self.assertEqual(decoded, built)
         self.assertNotIn("id", decoded["profile"])
         self.assertNotIn("gameId", decoded["profile"])
@@ -438,7 +440,7 @@ class CatalogTests(unittest.TestCase):
             device={"model": model},
             battery={"watts": 12, "minutes": 30},
         )
-        return f"### Código del perfil\n\n```text\n{share.encode(built)}\n```\n"
+        return f"### Profile code\n\n```text\n{share.encode(built)}\n```\n"
 
     def test_submissions_build_the_index(self):
         root = tempfile.mkdtemp(prefix="gp-catalog-")
@@ -505,7 +507,7 @@ class ReviewTests(unittest.TestCase):
             "game": {"appid": "1245620", "name": "ELDEN RING"},
             "device": {"model": "RC71L_RC71L"},
             "battery": {"watts": 14, "minutes": 30, "fullWh": 40},
-            "notes": "Gráficos en medio, 40 FPS estables",
+            "notes": "Medium graphics, steady 40 FPS",
         }
         raw.update(changes)
         return share.normalize_share(raw)
