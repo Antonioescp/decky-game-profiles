@@ -152,6 +152,32 @@ function LsfgStatus() {
   );
 }
 
+/** Steam's icon for a game; null for shortcuts without one or on any error. */
+function gameIconUrl(appid: string | null): string | null {
+  if (!appid || appid === "default") return null;
+  try {
+    const store = (window as any).appStore;
+    const overview = store?.GetAppOverviewByAppID?.(Number(appid));
+    return (overview && store.GetIconURLForApp?.(overview)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function GameIcon({ appid }: { appid: string | null }) {
+  const url = gameIconUrl(appid);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!url || failed === url) return null;
+  return (
+    <img
+      src={url}
+      alt=""
+      onError={() => setFailed(url)}
+      style={{ width: 36, height: 36, borderRadius: 4, flexShrink: 0, marginLeft: "auto", objectFit: "cover" }}
+    />
+  );
+}
+
 function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   return (
@@ -165,6 +191,7 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
               {state.gameId && state.gameId !== "default" ? state.gameName : "Sin juego en ejecución"}
             </div>
           </div>
+          <GameIcon appid={state.gameId} />
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
