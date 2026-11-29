@@ -1,5 +1,6 @@
 import {
   ButtonItem,
+  type DropdownItemProps,
   ConfirmModal,
   DialogButton,
   DropdownItem,
@@ -47,6 +48,35 @@ const MODE_ICONS: Record<Mode, ReactNode> = {
 };
 
 const hint: CSSProperties = { opacity: 0.6, fontSize: 11, lineHeight: 1.4 };
+
+/**
+ * DropdownItem that does not reopen right after a selection.
+ *
+ * With a gamepad, Steam selects the menu option on A press, hides the menu and
+ * hands focus back to the dropdown button (HideMenu -> m_elInput.focus()).
+ * The same A then reaches that button and opens the menu again, ~100 ms later.
+ * Steam's dropdown asks onMenuWillOpen before opening and skips it on
+ * `false`, so opens within REOPEN_GUARD_MS of a selection are dropped.
+ * Touch is unaffected (there is no button release to land on the dropdown).
+ */
+const REOPEN_GUARD_MS = 600;
+let lastDropdownSelection = 0;
+
+function GuardedDropdownItem({ onChange, onMenuWillOpen, ...props }: DropdownItemProps) {
+  return (
+    <DropdownItem
+      {...props}
+      onMenuWillOpen={(showMenu) => {
+        if (Date.now() - lastDropdownSelection < REOPEN_GUARD_MS) return false as any;
+        return onMenuWillOpen?.(showMenu);
+      }}
+      onChange={(option) => {
+        lastDropdownSelection = Date.now();
+        onChange?.(option);
+      }}
+    />
+  );
+}
 
 function useController() {
   return useSyncExternalStore(
@@ -326,7 +356,7 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
   return (
     <PanelSection title="Perfil">
       <PanelSectionRow>
-        <DropdownItem
+        <GuardedDropdownItem
           layout="below"
           label={inGame ? `Para este juego en ${MODE_LABELS[mode]}` : `Predeterminado en ${MODE_LABELS[mode]}`}
           description={
@@ -408,7 +438,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   return (
     <PanelSection title="Editar perfil">
       <PanelSectionRow>
-        <DropdownItem
+        <GuardedDropdownItem
           layout="below"
           label="Perfil"
           description={`${isActive ? "Activo ahora: los cambios se aplican al momento. " : ""}${profileUsage(data, profile.id)}`}
@@ -452,7 +482,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
 
       <SectionLabel>Pantalla</SectionLabel>
       <PanelSectionRow>
-        <DropdownItem
+        <GuardedDropdownItem
           layout="below"
           label="Resolución"
           description="Resolución máxima de Steam. Se aplica al lanzar el juego."
@@ -500,7 +530,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         <>
           {!isActive && <LsfgStatus />}
           <PanelSectionRow>
-            <DropdownItem
+            <GuardedDropdownItem
               label="Multiplicador"
               rgOptions={MULTIPLIERS}
               selectedOption={profile.lsfg.multiplier}
@@ -827,7 +857,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
     <PanelSection title="Este juego por modo">
       {MODES.map((target) => (
         <PanelSectionRow key={target}>
-          <DropdownItem
+          <GuardedDropdownItem
             layout="below"
             label={MODE_LABELS[target]}
             icon={MODE_ICONS[target]}
