@@ -336,6 +336,20 @@ const EN: Record<string, string> = {
   "Actualizar lista": "Refresh list",
   "Código o archivo con sus ajustes, el dispositivo y el consumo medido.":
     "A code or file with its settings, the device and the measured power draw.",
+  "Publicar en el catálogo": "Publish to the catalog",
+  "Sin conexión: copia guardada de hace {time}.": "Offline: saved copy from {time} ago.",
+  "Catálogo comunitario": "Community catalog",
+  "Todos los juegos": "All games",
+  "Perfiles para {game}": "Profiles for {game}",
+  "Todavía no hay perfiles para este juego. ¡Comparte el tuyo!": "No profiles for this game yet. Share yours!",
+  "1 perfil": "1 profile",
+  "{count} perfiles": "{count} profiles",
+  "El catálogo está vacío por ahora.": "The catalog is empty for now.",
+  "Actualizar catálogo": "Refresh catalog",
+  "Para el catálogo comunitario hace falta una cuenta de GitHub; se revisa antes de publicarse.":
+    "The community catalog needs a GitHub account; submissions are reviewed before they go live.",
+  "Para publicarlo en el catálogo, compártelo con el juego abierto.":
+    "To publish it to the catalog, share it with the game running.",
   // Backend messages (share.py, main.py)
   "No es un perfil compartido.": "This is not a shared profile.",
   "Perfil creado con una versión más nueva del plugin: actualízalo para importarlo.":
@@ -349,4 +363,10 @@ const EN: Record<string, string> = {
   "No se pudo leer el archivo.": "Could not read the file.",
   "El perfil ya no existe.": "The profile no longer exists.",
   "No se pudo guardar el archivo.": "Could not save the file.",
+  "El catálogo es demasiado grande.": "The catalog is too large.",
+  "El catálogo no es JSON válido.": "The catalog is not valid JSON.",
+  "El catálogo no tiene el formato esperado.": "The catalog does not have the expected format.",
+  "El catálogo usa un formato más nuevo: actualiza el plugin.": "The catalog uses a newer format: update the plugin.",
+  "Juego no válido.": "Invalid game.",
+  "Sin conexión y sin copia guardada del catálogo.": "Offline and no saved copy of the catalog.",
 };

@@ -105,6 +105,21 @@ En **Perfiles compartidos** se pega un código o se elige uno de los archivos de
 
 Al importar se elige si el perfil es global o exclusivo del juego, y si se asigna a ese juego en sus modos. Todo lo que llega de fuera se valida en el backend (`share.py`) con los mismos límites que los perfiles propios, y se aplica un tamaño máximo al código descomprimido.
 
+### Catálogo comunitario
+
+**Perfiles compartidos → Catálogo comunitario** lista los perfiles publicados para el juego abierto, con los del mismo dispositivo primero. Fuera de un juego, lista los juegos que tienen perfiles.
+
+El catálogo son archivos estáticos en `catalog/` de este repositorio, servidos desde `raw.githubusercontent.com`. El repo y la rama están en `src/catalog.ts`.
+- El frontend los descarga con `fetchNoCors`.
+- El backend (`catalog.py`) los valida perfil por perfil y guarda la última copia buena, que se usa sin conexión.
+
+Para publicar, **Compartir perfil → Publicar en el catálogo** abre un issue con el formulario `profile.yml` y el código ya rellenado. Hace falta una cuenta de GitHub. Al poner la etiqueta `catalog-approved`, el workflow `.github/workflows/catalog.yml`:
+- Añade el perfil en `catalog/profiles/<appid>/`.
+- Regenera `index.json` y `games/`.
+- Cierra el issue.
+
+También se aceptan PR, que el workflow valida con `scripts/catalog.py check`. Detalles en `catalog/README.md`.
+
 ## Compatibilidad
 
 Al cargar (y con **Ajustes → Compatibilidad → Volver a comprobar**) el plugin revisa Decky Loader, SimpleDeckyTDP y decky-lsfg-vk: la versión frente al rango soportado y, además, llamadas de solo lectura que confirman la API que usa (`get_settings`; `get_profiles` + `get_lsfg_config`). Así también detecta un fork o una versión con cambios incompatibles aunque el número parezca bueno.

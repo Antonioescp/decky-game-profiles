@@ -18,7 +18,7 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import battery, detect, fsr, integrations, limits, share, store
+from game_profiles import battery, catalog, detect, fsr, integrations, limits, share, store
 
 
 class Plugin:
@@ -135,6 +135,35 @@ class Plugin:
     async def list_share_files(self):
         directory = share.share_dir()
         return {"dir": directory, "files": share.list_files(directory)}
+
+    # ---- community catalog ---------------------------------------------
+    # The frontend downloads (fetchNoCors has the loader's certificates); the
+    # backend validates, caches the last good copy and serves it offline.
+
+    def _catalog_result(self, key, text):
+        if key == "index":
+            return {"ok": True, "games": catalog.parse_index(text)}
+        return {"ok": True, "profiles": catalog.parse_game(text, key)}
+
+    async def catalog_parse(self, key, text):
+        try:
+            result = self._catalog_result(str(key), text)
+        except catalog.CatalogError as error:
+            return {"ok": False, "error": str(error)}
+        try:
+            catalog.write_cache(store.settings_dir(), str(key), text)
+        except OSError as error:
+            decky.logger.warning(f"game-profiles: could not cache catalog {key}: {error}")
+        return result
+
+    async def catalog_cached(self, key):
+        try:
+            text, mtime = catalog.read_cache(store.settings_dir(), str(key))
+            if text is None:
+                return {"ok": False, "error": "Sin conexión y sin copia guardada del catálogo."}
+            return {**self._catalog_result(str(key), text), "age": catalog.age_seconds(mtime)}
+        except catalog.CatalogError as error:
+            return {"ok": False, "error": str(error)}
 
     async def get_device(self):
         return share.current_device()

@@ -17,6 +17,7 @@ import base64
 import json
 import os
 import re
+import unicodedata
 import zlib
 
 import decky
@@ -260,7 +261,9 @@ def share_dir(home=None):
 
 
 def slug(text):
-    value = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    # "Batería" -> "bateria": drop accents before dropping everything else.
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    value = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
     return value[:50] or "perfil"
 
 

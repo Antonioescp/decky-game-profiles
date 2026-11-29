@@ -241,3 +241,17 @@ export interface DeviceInfo {
 }
 
 export type ShareResult<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export interface CatalogGame {
+  appid: string;
+  name: string;
+  count: number;
+}
+
+export interface CatalogEntry {
+  id: string;
+  share: SharedProfile;
+}
+
+/** A catalog answer; `age` (seconds) is set when it came from the offline copy. */
+export type CatalogResult<T> = ({ ok: true; age?: number } & T) | { ok: false; error: string };

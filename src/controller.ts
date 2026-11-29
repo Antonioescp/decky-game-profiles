@@ -2,7 +2,7 @@
  * Single controller: mode detection events, profile resolution and applying
  * profiles through the other plugins' public RPC methods.
  */
-import { addEventListener, callable, removeEventListener, toaster } from "@decky/api";
+import { addEventListener, callable, fetchNoCors, removeEventListener, toaster } from "@decky/api";
 import { Router } from "@decky/ui";
 import * as steam from "./steamSetting";
 import type {
@@ -12,6 +12,9 @@ import type {
   ApplyNote,
   BatteryPoint,
   BatterySummary,
+  CatalogEntry,
+  CatalogGame,
+  CatalogResult,
   DeviceInfo,
   LsfgCheck,
   ModeState,
@@ -27,6 +30,7 @@ import type {
 import { MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
 import { DEFAULT_PROFILE_NAMES, setLanguage, systemLanguage, t, type Language } from "./i18n";
 import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
+import { catalogUrl } from "./catalog";
 
 const getData = callable<[], ProfilesData>("get_data");
 const saveData = callable<[ProfilesData], ProfilesData>("save_data");
@@ -69,6 +73,13 @@ const listShareFilesBackend = callable<
   { dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> }
 >("list_share_files");
 const getDevice = callable<[], DeviceInfo>("get_device");
+const catalogParse = callable<[string, string], CatalogResult<{ games?: CatalogGame[]; profiles?: CatalogEntry[] }>>(
+  "catalog_parse",
+);
+const catalogCached = callable<[string], CatalogResult<{ games?: CatalogGame[]; profiles?: CatalogEntry[] }>>(
+  "catalog_cached",
+);
+const CATALOG_TIMEOUT_MS = 10000;
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
@@ -998,6 +1009,36 @@ class Controller {
 
   listShareFiles() {
     return listShareFilesBackend();
+  }
+
+  /**
+   * Download one catalog file ("index" or an appid) and have the backend
+   * validate it. Offline, or when GitHub fails, the last good copy is used.
+   * A game without its own file simply has no profiles yet.
+   */
+  private async catalog(key: string) {
+    try {
+      const response = await Promise.race([
+        fetchNoCors(catalogUrl(key), { method: "GET" }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), CATALOG_TIMEOUT_MS)),
+      ]);
+      if (response.status === 404 && key !== "index") return { ok: true as const, profiles: [] };
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await catalogParse(key, await response.text());
+    } catch (error) {
+      this.log(`catalog ${key}: ${error}; using the saved copy`, "warning");
+      return catalogCached(key);
+    }
+  }
+
+  async catalogGames(): Promise<CatalogResult<{ games: CatalogGame[] }>> {
+    const result = await this.catalog("index");
+    return result.ok ? { ...result, games: result.games || [] } : result;
+  }
+
+  async catalogProfiles(appid: string): Promise<CatalogResult<{ profiles: CatalogEntry[] }>> {
+    const result = await this.catalog(appid);
+    return result.ok ? { ...result, profiles: result.profiles || [] } : result;
   }
 
   /**

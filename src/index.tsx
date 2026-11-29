@@ -7,6 +7,7 @@ import {
   DropdownItem,
   Focusable,
   ModalRoot,
+  Navigation,
   PanelSection,
   PanelSectionRow,
   SliderField,
@@ -32,6 +33,7 @@ import {
 } from "react-icons/fa";
 import { BatteryChart } from "./BatteryChart";
 import type { CompatResult } from "./compat";
+import { submissionUrl } from "./catalog";
 import { controller } from "./controller";
 import { LANGUAGES, t, type Language } from "./i18n";
 import {
@@ -41,6 +43,9 @@ import {
   type BatteryEntry,
   type BatteryPoint,
   type BatterySummary,
+  type CatalogEntry,
+  type CatalogGame,
+  type CatalogResult,
   type DeviceInfo,
   type Mode,
   type Profile,
@@ -1534,7 +1539,10 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
           />
           <TextField label={t("Código")} value={result.code} onChange={() => undefined} />
           <div style={{ ...hint, margin: "4px 0 8px" }}>
-            {t("Quien lo reciba puede pegarlo en Perfiles compartidos. No incluye datos personales.")}
+            {t("Quien lo reciba puede pegarlo en Perfiles compartidos. No incluye datos personales.")}{" "}
+            {result.share.game
+              ? t("Para el catálogo comunitario hace falta una cuenta de GitHub; se revisa antes de publicarse.")
+              : t("Para publicarlo en el catálogo, compártelo con el juego abierto.")}
           </div>
           {savedPath && (
             <div style={{ ...hint, color: "#8fdc7a", opacity: 1, marginBottom: 8 }}>
@@ -1548,6 +1556,7 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
             <DialogButton style={{ flex: 1, minWidth: 140 }} onClick={save}>
               {t("Guardar archivo")}
             </DialogButton>
+            <CatalogPublishButton share={result.share} code={result.code} onDone={closeModal} />
           </Focusable>
         </>
       ) : (
@@ -1672,6 +1681,131 @@ function ShareRow({ share, device, extra }: { share: SharedProfile; device: Devi
   );
 }
 
+/** Opens a GitHub issue with the code filled in; a maintainer reviews it. */
+function CatalogPublishButton({ share, code, onDone }: { share: SharedProfile; code: string; onDone?: () => void }) {
+  const title = [share.game?.name, share.profile.name, share.device?.name].filter(Boolean).join(" · ");
+  return (
+    <DialogButton
+      style={{ flex: 1, minWidth: 140 }}
+      disabled={!share.game}
+      onClick={() => {
+        Navigation.NavigateToExternalWeb(submissionUrl(code, title, share.notes));
+        onDone?.();
+      }}
+    >
+      {t("Publicar en el catálogo")}
+    </DialogButton>
+  );
+}
+
+function catalogAge(age?: number) {
+  if (age === undefined) return null;
+  return t("Sin conexión: copia guardada de hace {time}.", { time: formatDuration(Math.max(60, age)) });
+}
+
+/**
+ * The community catalog: the running game's profiles (same device first) or,
+ * outside a game, the games that have profiles, to pick one.
+ */
+function CatalogGroup({ device }: { device: DeviceInfo | null }) {
+  const state = useController();
+  const running = state.gameId && state.gameId !== "default" ? state.gameId : null;
+  const [picked, setPicked] = useState<CatalogGame | null>(null);
+  const [games, setGames] = useState<CatalogResult<{ games: CatalogGame[] }> | null>(null);
+  const [profiles, setProfiles] = useState<CatalogResult<{ profiles: CatalogEntry[] }> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [open] = useSectionOpen("shared.catalog", true);
+  const appid = running || picked?.appid || null;
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      if (appid) setProfiles(await controller.catalogProfiles(appid));
+      else setGames(await controller.catalogGames());
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    setProfiles(null);
+    if (open) load();
+  }, [open, appid]);
+
+  const sameFirst = (entries: CatalogEntry[]) =>
+    [...entries].sort(
+      (a, b) =>
+        Number(b.share.device?.model === device?.model) - Number(a.share.device?.model === device?.model),
+    );
+  const result = appid ? profiles : games;
+
+  return (
+    <Group id="shared.catalog" title={t("Catálogo comunitario")}>
+      {picked && !running && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setPicked(null)}>
+            ← {t("Todos los juegos")}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {appid && (
+        <PanelSectionRow>
+          <div style={hint}>
+            {t("Perfiles para {game}", {
+              game: picked?.name || state.gameName || appid,
+            })}
+          </div>
+        </PanelSectionRow>
+      )}
+      {loading && !result && (
+        <PanelSectionRow>
+          <div style={hint}>{t("Cargando…")}</div>
+        </PanelSectionRow>
+      )}
+      {result && !result.ok && (
+        <PanelSectionRow>
+          <div style={{ ...hint, color: "#ff6b6b", opacity: 1 }}>{t(result.error)}</div>
+        </PanelSectionRow>
+      )}
+      {result?.ok && catalogAge(result.age) && (
+        <PanelSectionRow>
+          <div style={{ ...hint, color: "#ffd54f", opacity: 1 }}>{catalogAge(result.age)}</div>
+        </PanelSectionRow>
+      )}
+      {appid && profiles?.ok &&
+        (profiles.profiles.length ? (
+          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} />)
+        ) : (
+          <PanelSectionRow>
+            <div style={hint}>{t("Todavía no hay perfiles para este juego. ¡Comparte el tuyo!")}</div>
+          </PanelSectionRow>
+        ))}
+      {!appid && games?.ok &&
+        (games.games.length ? (
+          games.games.map((game) => (
+            <PanelSectionRow key={game.appid}>
+              <ButtonItem
+                layout="below"
+                description={t(game.count === 1 ? "1 perfil" : "{count} perfiles", { count: game.count })}
+                onClick={() => setPicked(game)}
+              >
+                {game.name}
+              </ButtonItem>
+            </PanelSectionRow>
+          ))
+        ) : (
+          <PanelSectionRow>
+            <div style={hint}>{t("El catálogo está vacío por ahora.")}</div>
+          </PanelSectionRow>
+        ))}
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={loading} onClick={load}>
+          {t("Actualizar catálogo")}
+        </ButtonItem>
+      </PanelSectionRow>
+    </Group>
+  );
+}
+
 function SharedSection() {
   const device = useDevice();
   const visible = useQuickAccessVisible();
@@ -1708,6 +1842,7 @@ function SharedSection() {
 
   return (
     <Section id="shared" title={t("Perfiles compartidos")} defaultOpen={false}>
+      <CatalogGroup device={device} />
       <Group id="shared.code" title={t("Importar código")}>
         <PanelSectionRow>
           <TextField

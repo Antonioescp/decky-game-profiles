@@ -24,7 +24,7 @@ decky_stub.DECKY_HOME = tempfile.mkdtemp(prefix="gp-home-")
 decky_stub.DECKY_USER_HOME = tempfile.mkdtemp(prefix="gp-user-")
 sys.modules.setdefault("decky", decky_stub)
 
-from game_profiles import battery, detect, integrations, limits, share, store  # noqa: E402
+from game_profiles import battery, catalog, detect, integrations, limits, share, store  # noqa: E402
 
 
 class DetectionTests(unittest.TestCase):
@@ -460,3 +460,70 @@ class ShareTests(unittest.TestCase):
         self.assertEqual(len(listed), 4)
         self.assertEqual(sum(1 for item in listed if "share" in item), 3)
         self.assertIn("error", next(item for item in listed if item["file"] == "broken.json"))
+
+
+class CatalogTests(unittest.TestCase):
+    def submission(self, appid="1245620", name="ELDEN RING", profile="Batería", model="RC71L_RC71L"):
+        built = share.build_share(
+            {**ShareTests.PROFILE, "name": profile},
+            game={"appid": appid, "name": name},
+            device={"model": model},
+            battery={"watts": 12, "minutes": 30},
+        )
+        return f"### Código del perfil\n\n```text\n{share.encode(built)}\n```\n"
+
+    def test_submissions_build_the_index(self):
+        root = tempfile.mkdtemp(prefix="gp-catalog-")
+        first = catalog.add_submission(self.submission(), root)
+        second = catalog.add_submission(self.submission(), root)
+        catalog.add_submission(self.submission(appid="570", name="Dota 2", model="Galileo"), root)
+        self.assertTrue(first.endswith("profiles/1245620/rog-ally-bateria.json"))
+        self.assertNotEqual(first, second)
+        Path(root, "profiles", "570", "Bad Name.json").write_text("{}", encoding="utf-8")
+        problems = catalog.build(root)
+        self.assertEqual(len(problems), 1)
+
+        games = catalog.parse_index(Path(root, "index.json").read_text(encoding="utf-8"))
+        self.assertEqual([(g["appid"], g["count"]) for g in games], [("570", 1), ("1245620", 2)])
+        entries = catalog.parse_game(Path(root, "games", "1245620.json").read_text(encoding="utf-8"), "1245620")
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["share"]["device"]["name"], "ROG Ally")
+
+        # A removed game loses its generated file.
+        for name in os.listdir(Path(root, "profiles", "570")):
+            os.remove(Path(root, "profiles", "570", name))
+        catalog.build(root)
+        self.assertFalse(Path(root, "games", "570.json").exists())
+
+    def test_submission_needs_a_game(self):
+        built = share.build_share(ShareTests.PROFILE)
+        with self.assertRaises(share.ShareError):
+            catalog.add_submission(share.encode(built), tempfile.mkdtemp())
+
+    def test_game_file_drops_bad_entries(self):
+        good = share.build_share(ShareTests.PROFILE, game={"appid": "1", "name": "A"})
+        document = {
+            "format": 1,
+            "appid": "1",
+            "profiles": [
+                {"id": "1/ok", "share": good},
+                {"id": "../x", "share": good},
+                {"id": "1/other-game", "share": {**good, "game": {"appid": "2", "name": "B"}}},
+                {"id": "1/broken", "share": {"format": 1}},
+            ],
+        }
+        entries = catalog.parse_game(json.dumps(document), "1")
+        self.assertEqual([entry["id"] for entry in entries], ["1/ok"])
+        with self.assertRaises(catalog.CatalogError):
+            catalog.parse_game(json.dumps(document), "2")
+        with self.assertRaises(catalog.CatalogError):
+            catalog.parse_index(json.dumps({"format": 9, "games": {}}))
+
+    def test_cache(self):
+        directory = tempfile.mkdtemp()
+        self.assertEqual(catalog.read_cache(directory, "index"), (None, None))
+        catalog.write_cache(directory, "index", "{}")
+        text, mtime = catalog.read_cache(directory, "index")
+        self.assertEqual(text, "{}")
+        with self.assertRaises(catalog.CatalogError):
+            catalog.write_cache(directory, "../evil", "x")

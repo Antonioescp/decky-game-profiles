@@ -72,12 +72,16 @@ DEFAULT_DATA = {
 _lock = threading.Lock()
 
 
-def settings_path():
+def settings_dir():
     directory = getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
     if not directory:
         directory = os.path.join(getattr(decky, "DECKY_USER_HOME", os.path.expanduser("~")),
                                  ".config", "decky-game-profiles")
-    return os.path.join(directory, "profiles.json")
+    return directory
+
+
+def settings_path():
+    return os.path.join(settings_dir(), "profiles.json")
 
 
 def _clamp(value, low, high, fallback):
