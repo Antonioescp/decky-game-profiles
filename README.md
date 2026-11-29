@@ -1,99 +1,121 @@
-# Decky Plugin Template [![Chat](https://img.shields.io/badge/chat-on%20discord-7289da.svg)](https://deckbrew.xyz/discord)
+# Decky Game Profiles
 
-Reference example for using [decky-frontend-lib](https://github.com/SteamDeckHomebrew/decky-frontend-lib) (@decky/ui) in a [decky-loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin.
+Orquestador de perfiles de rendimiento para Decky Loader. Unifica en **un solo perfil** la configuración de:
 
-### **Please also refer to the [wiki](https://wiki.deckbrew.xyz/en/user-guide/home#plugin-development) for important information on plugin development and submissions/updates. currently documentation is split between this README and the wiki which is something we are hoping to rectify in the future.**  
+- **SimpleDeckyTDP** (TDP)
+- **Lossless Scaling / LSFG** (`decky-lsfg-vk`)
+- **FSR de Steam** (filtro de escalado de gamescope)
+- **Resolución máxima de juego** de Steam
 
-## Developers
+Los perfiles se eligen según el modo (**batería**, **enchufado/AC** o **dock**) y se pueden guardar **por juego**, para cambiar todo el setup de una vez.
 
-### Dependencies
+## Modos
 
-This template relies on the user having Node.js v16.14+ and `pnpm` (v9) installed on their system.  
-Please make sure to install pnpm v9 to prevent issues with CI during plugin submission.  
-`pnpm` can be downloaded from `npm` itself which is recommended.
+| Modo | Detección |
+| --- | --- |
+| `docked` | Conector externo conectado en `/sys/class/drm/card*-*` (HDMI, DP, USB-C; se excluyen eDP/DSI/LVDS). Tiene prioridad sobre los demás. |
+| `ac` | Cualquier fuente de `/sys/class/power_supply/*` que no sea batería y tenga `online` a `1` (cubre `AC`, `ADP*`, `ACAD`, USB-C, etc.). |
+| `battery` | Resto de casos. |
 
-#### Linux
+El cambio de modo tiene un *debounce* de 2 s para evitar conmutaciones por hotplug. Probado pensando en ROG Ally X con SteamOS; también funciona en Steam Deck.
+
+## Perfiles y juegos
+
+Cada perfil guarda `tdp`, `resolution`, `fsr.{enabled,sharpness}` y `lsfg.{enabled,multiplier,flowScale}`, además de los modos en los que tiene sentido. El archivo `profiles.json` (en `DECKY_PLUGIN_SETTINGS_DIR`) contiene:
+
+```json
+{
+  "defaults": { "battery": "battery-endurance", "ac": "ac-performance", "docked": "docked-1080p" },
+  "profiles": [
+    {
+      "id": "battery-endurance",
+      "name": "Batería · Duración",
+      "modes": ["battery"],
+      "tdp": 10,
+      "resolution": "1280x720",
+      "fsr": { "enabled": true, "sharpness": 2 },
+      "lsfg": { "enabled": true, "multiplier": 2, "flowScale": 0.8 }
+    }
+  ],
+  "games": {
+    "123456789": {
+      "name": "Elden Ring",
+      "byMode": { "battery": "battery-endurance", "docked": "docked-1080p" }
+    }
+  },
+  "settings": { "autoApply": true }
+}
+```
+
+La resolución de un perfil se aplica automáticamente cuando se lanza el juego, por lo que cada juego "recuerda" su resolución. Técnicamente el ajuste de Steam (`gamescope_game_resolution_global`) es **global**: si cambias de perfil manualmente dentro de un juego, el cambio afecta también a los demás hasta que se vuelva a aplicar su perfil.
+
+## Cómo aplica
+
+1. El backend detecta el modo y el juego en ejecución, y resuelve el perfil: **asignación del juego → predeterminado del modo → primer perfil compatible**.
+2. **TDP**: usa primero los métodos públicos de SimpleDeckyTDP (`get_settings` + `set_setting` para `tdpProfiles` y `enableTdpProfiles`, y después `poll_tdp`), porque su backend corre como root y su `settings.json` puede no ser escribible por este plugin. Si el RPC no está disponible, escribe el archivo directamente como *fallback*. En ambos casos actualiza `tdpProfiles[appid]` y `tdpProfiles[appid + "-ac-power"]` para evitar conflictos con los perfiles AC propios de SimpleDeckyTDP. Si guardas cambios desde la UI de SimpleDeckyTDP, su caché interna puede sobrescribir el archivo; vuelve a pulsar **Aplicar ahora**. El valor se limita al rango seguro del dispositivo (20 W en Steam Deck, 40 W en el resto; SimpleDeckyTDP puede reportar un rango más ajustado en dispositivos Intel/Lenovo), y el slider de la UI usa ese mismo rango.
+3. **LSFG**: llama a `update_game_config` / `reset_game_config` de `decky-lsfg-vk` mediante `loader/call_plugin_method`. Si el plugin no responde, escribe directamente `~/.config/lsfg-vk/conf.toml` (v2).
+4. **FSR**: escribe los *atoms* de gamescope `GAMESCOPE_NEW_SCALING_FILTER` y `GAMESCOPE_FSR_SHARPNESS` por `xprop`, igual que Sharp Filter Selector.
+5. **Resolución**: escribe `gamescope_game_resolution_global` vía `SteamClient.Settings.SetSetting` (protobuf base64, campo 21012).
+
+La aplicación se dispara al iniciar el plugin, al cambiar de modo, al lanzar un juego y mediante el botón **Aplicar ahora**. El interruptor **Aplicar automáticamente** desactiva los disparos por modo/juego (el botón manual sigue funcionando). Las llamadas se serializan para que no se solapen. Los cambios en los sliders se aplican con *debounce* (~400 ms) para no escribir en cada tick.
+
+## Requisitos
+
+- Decky Loader con API v1.
+- SimpleDeckyTDP instalado (para TDP).
+- `decky-lsfg-vk` instalado (para Lossless Scaling).
+- SteamOS/gamescope para el filtro FSR y la resolución.
+
+Los plugins faltantes no rompen el funcionamiento: se registran avisos en el log y el resto de ajustes se aplican igual.
+
+## Desarrollo local
 
 ```bash
-sudo npm i -g pnpm@9
+pnpm install
+./scripts/check.sh          # tsc + build + sintaxis Python + tests
 ```
 
-If you would like to build plugins that have their own custom backends, Docker is required as it is used by the Decky CLI tool.
+## Probar en la consola
 
-### Making your own plugin
+Necesitas Decky Loader instalado y, para el despliegue por SSH, el **Modo desarrollador** con SSH habilitado (Steam > Ajustes > Sistema).
 
-1. You can fork this repo or utilize the "Use this template" button on Github.
-2. In your local fork/own plugin-repository run these commands:
-   1. ``pnpm i``
-   2. ``pnpm run build``
-   - These setup pnpm and build the frontend code for testing.
-3. Consult the [decky-frontend-lib](https://github.com/SteamDeckHomebrew/decky-frontend-lib) repository for ways to accomplish your tasks.
-   - Documentation and examples are still rough, 
-   - Decky loader primarily targets Steam Deck hardware so keep this in mind when developing your plugin.
-4. If using VSCodium/VSCode, run the `setup` and `build` and `deploy` tasks. If not using VSCodium etc. you can derive your own makefile or just manually utilize the scripts for these commands as you see fit.
-
-If you use VSCode or it's derivatives (we suggest [VSCodium](https://vscodium.com/)!) just run the `setup` and `build` tasks. It's really that simple.
-
-#### Other important information
-
-Everytime you change the frontend code (`index.tsx` etc) you will need to rebuild using the commands from step 2 above or the build task if you're using vscode or a derivative.
-
-Note: If you are receiving build errors due to an out of date library, you should run this command inside of your repository:
+**Opción A — ZIP (sin SSH):**
 
 ```bash
-pnpm update @decky/ui --latest
+./scripts/pack.sh                 # genera out/decky-game-profiles.zip
 ```
 
-### Backend support
+Copia el ZIP a la consola y en Decky Loader ve a **Ajustes > Desarrollador > Instalar un plugin desde un archivo ZIP local**.
 
-If you are developing with a backend for a plugin and would like to submit it to the [decky-plugin-database](https://github.com/SteamDeckHomebrew/decky-plugin-database) you will need to have all backend code located in ``backend/src``, with backend being located in the root of your git repository.
-When building your plugin, the source code will be built and any finished binary or binaries will be output to ``backend/out`` (which is created during CI.)
-If your buildscript, makefile or any other build method does not place the binary files in the ``backend/out`` directory they will not be properly picked up during CI and your plugin will not have the required binaries included for distribution.
+**Opción B — SSH directo:**
 
-Example:  
-In our makefile used to demonstrate the CI process of building and distributing a plugin backend, note that the makefile explicitly creates the `out` folder (``backend/out``) and then compiles the binary into that folder. Here's the relevant snippet.
-
-```make
-hello:
-	mkdir -p ./out
-	gcc -o ./out/hello ./src/main.c
+```bash
+./scripts/deploy.sh deck@192.168.1.50    # construye, copia y reinicia Decky
 ```
 
-The CI does create the `out` folder itself but we recommend creating it yourself if possible during your build process to ensure the build process goes smoothly.
+Instalado a mano, el plugin vive en `~/homebrew/plugins/decky-game-profiles/` (con `plugin.json`, `main.py`, `py_modules/` y `dist/index.js`). Si copias los archivos a mano, reinicia Decky con `sudo systemctl restart plugin_loader` y actívalo en **Ajustes > Complementos**.
 
-Note: When locally building your plugin it will be placed into a folder called 'out' this is different from the concept described above.
+**Comprobar en el dispositivo:**
 
-The out folder is not sent to the final plugin, but is then put into a ``bin`` folder which is found at the root of the plugin's directory.  
-More information on the bin folder can be found below in the distribution section below.
-
-### Distribution
-
-We recommend following the instructions found in the [decky-plugin-database](https://github.com/SteamDeckHomebrew/decky-plugin-database) on how to get your plugin up on the plugin store. This is the best way to get your plugin in front of users.
-You can also choose to do distribution via a zip file containing the needed files, if that zip file is uploaded to a URL it can then be downloaded and installed via decky-loader.
-
-Layout of a plugin zip ready for distribution:
-```
-pluginname-v1.0.0.zip (version number is optional but recommended for users sake)
-   |
-   pluginname/ <directory>
-   |  |  |
-   |  |  bin/ <directory> (optional)
-   |  |     |
-   |  |     binary (optional)
-   |  |
-   |  dist/ <directory> [required]
-   |      |
-   |      index.js [required]
-   | 
-   package.json [required]
-   plugin.json [required]
-   main.py {required if you are using the python backend of decky-loader: serverAPI}
-   README.md (optional but recommended)
-   LICENSE(.md) [required, filename should be roughly similar, suffix not needed]
+```bash
+ssh deck@steamdeck.local 'bash -s' < scripts/diagnose.sh   # modo detectado, displays, átomos FSR, logs
+journalctl -b0 -u plugin_loader.service -f                 # log del backend en vivo
+cat ~/homebrew/settings/decky-game-profiles/profiles.json  # perfiles guardados
 ```
 
-Note regarding licenses: Including a license is required for the plugin store if your chosen license requires the license to be included alongside usage of source-code/binaries!
+Lista de pruebas sugerida:
 
-Standard procedure for licenses is to have your chosen license at the top of the file, and to leave the original license for the plugin-template at the bottom. If this is not the case on submission to the plugin database, you will be asked to fix this discrepancy.
+1. Abrir el plugin en el menú rápido: debe mostrar el modo actual y un perfil activo.
+2. Desconectar/poner el cargador → la etiqueta de modo cambia en ~2-3 s (debounce) y, si **Aplicar automáticamente** está activo, se aplica el perfil del nuevo modo.
+3. Conectar el dock/monitor → el modo pasa a `docked` y se aplica su perfil.
+4. Pulsar **Aplicar ahora** y revisar el mensaje de resultado: debe reportar TDP, LSFG, FSR y resolución, con un aviso por cada pieza que falte.
+5. TDP: abrir SimpleDeckyTDP y comprobar que aparece un perfil para el `appid` con el vatio del perfil (recortado al máximo del dispositivo).
+6. LSFG: revisar `~/.config/lsfg-vk/conf.toml` o la UI de LSFG.
+7. FSR: en el menú rápido de Steam (Compatibilidad/Rendimiento) comprobar que el filtro de escalado cambió.
+8. Lanzar un juego, asignarle un perfil con **Guardar configuración del juego**, salir y volver a lanzarlo: debe aplicarse solo.
 
-We cannot and will not distribute your plugin on the Plugin Store if it's license requires it's inclusion but you have not included a license to be re-distributed with your plugin in the root of your git repository.
+## Limitaciones conocidas
+
+- La resolución de Steam es global (no se escribe el override por juego del VDF).
+- El filtro FSR se aplica a la sesión de gamescope activa; si gamescope se reinicia, vuelve a aplicarse en el siguiente evento (o con **Aplicar ahora**).
+- Si SimpleDeckyTDP cambia el formato de su `settings.json`, puede ser necesario actualizar `py_modules/game_profiles/integrations.py`.

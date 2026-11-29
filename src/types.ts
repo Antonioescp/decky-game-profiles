@@ -1,0 +1,74 @@
+export type Mode = "battery" | "ac" | "docked";
+
+export const MODES: Mode[] = ["battery", "ac", "docked"];
+
+export const MODE_LABELS: Record<Mode, string> = {
+  battery: "Batería",
+  ac: "Enchufado (AC)",
+  docked: "Dock (HDMI/DP)",
+};
+
+export interface FsrSettings {
+  enabled: boolean;
+  sharpness: number;
+}
+
+export interface LsfgSettings {
+  enabled: boolean;
+  multiplier: number;
+  flowScale: number;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  modes: Mode[];
+  tdp: number;
+  resolution: string;
+  fsr: FsrSettings;
+  lsfg: LsfgSettings;
+}
+
+export interface GameEntry {
+  name: string;
+  byMode: Partial<Record<Mode, string>>;
+}
+
+export interface ProfilesData {
+  version: number;
+  defaults: Record<Mode, string>;
+  profiles: Profile[];
+  games: Record<string, GameEntry>;
+  settings: { autoApply: boolean };
+  state: { lastApplied: string | null; lastResult: string };
+}
+
+export interface ModeState {
+  mode: Mode;
+  docked: boolean;
+  ac: boolean;
+  external: string[];
+  connectors: Record<string, string>;
+  changedAt: number;
+}
+
+export interface ApplyResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface TdpLimits {
+  min: number;
+  max: number;
+}
+
+export interface ControllerState {
+  data: ProfilesData | null;
+  mode: ModeState | null;
+  gameId: string | null;
+  gameName: string | null;
+  activeProfileId: string | null;
+  lastResult: string;
+  busy: boolean;
+  tdpLimits: TdpLimits;
+}

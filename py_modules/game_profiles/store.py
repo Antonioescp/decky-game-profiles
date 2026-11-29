@@ -1,0 +1,219 @@
+"""Persistent profile/game configuration for Decky Game Profiles.
+
+Everything is stored in a single JSON file under DECKY_PLUGIN_SETTINGS_DIR.
+The helpers here do not assume a running Steam session, so they can also be
+used from unit tests on a desktop machine.
+"""
+
+import copy
+import json
+import os
+import threading
+
+import decky
+
+VERSION = 1
+MODES = ("battery", "ac", "docked")
+RESOLUTIONS = ("Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600")
+
+DEFAULT_PROFILES = [
+    {
+        "id": "battery-endurance",
+        "name": "Batería · Duración",
+        "modes": ["battery"],
+        "tdp": 10,
+        "resolution": "1280x720",
+        "fsr": {"enabled": True, "sharpness": 2},
+        "lsfg": {"enabled": True, "multiplier": 2, "flowScale": 0.8},
+    },
+    {
+        "id": "battery-performance",
+        "name": "Batería · Rendimiento",
+        "modes": ["battery"],
+        "tdp": 17,
+        "resolution": "1920x1080",
+        "fsr": {"enabled": False, "sharpness": 2},
+        "lsfg": {"enabled": True, "multiplier": 2, "flowScale": 0.8},
+    },
+    {
+        "id": "ac-performance",
+        "name": "Conectado · Rendimiento",
+        "modes": ["ac"],
+        "tdp": 30,
+        "resolution": "1920x1080",
+        "fsr": {"enabled": False, "sharpness": 2},
+        "lsfg": {"enabled": True, "multiplier": 2, "flowScale": 0.8},
+    },
+    {
+        "id": "docked-1080p",
+        "name": "Dock · 1080p",
+        "modes": ["docked"],
+        "tdp": 30,
+        "resolution": "1920x1080",
+        "fsr": {"enabled": True, "sharpness": 2},
+        "lsfg": {"enabled": True, "multiplier": 2, "flowScale": 0.8},
+    },
+]
+
+DEFAULT_DATA = {
+    "version": VERSION,
+    "defaults": {
+        "battery": "battery-endurance",
+        "ac": "ac-performance",
+        "docked": "docked-1080p",
+    },
+    "profiles": DEFAULT_PROFILES,
+    "games": {},
+    "settings": {"autoApply": True},
+    "state": {"lastApplied": None, "lastResult": "Sin aplicar todavía"},
+}
+
+_lock = threading.Lock()
+
+
+def settings_path():
+    directory = getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
+    if not directory:
+        directory = os.path.join(getattr(decky, "DECKY_USER_HOME", os.path.expanduser("~")),
+                                 ".config", "decky-game-profiles")
+    return os.path.join(directory, "profiles.json")
+
+
+def _clamp(value, low, high, fallback):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    return min(high, max(low, number))
+
+
+def normalize_profile(raw):
+    """Return a safe, complete profile dict (never raises on bad input)."""
+    if not isinstance(raw, dict):
+        return None
+    profile_id = str(raw.get("id") or "").strip()
+    if not profile_id:
+        return None
+
+    modes = raw.get("modes")
+    if not isinstance(modes, list) or not modes:
+        modes = ["battery", "ac", "docked"]
+    modes = [mode for mode in modes if mode in MODES] or ["battery"]
+
+    fsr = raw.get("fsr") if isinstance(raw.get("fsr"), dict) else {}
+    lsfg = raw.get("lsfg") if isinstance(raw.get("lsfg"), dict) else {}
+    resolution = str(raw.get("resolution") or "Native")
+    if resolution not in RESOLUTIONS:
+        resolution = "Native"
+
+    tdp = _clamp(raw.get("tdp", 15), 4, 65, 15)
+    sharpness = int(_clamp(fsr.get("sharpness", 2), 0, 5, 2))
+    multiplier = int(_clamp(lsfg.get("multiplier", 2), 2, 4, 2))
+    flow_scale = round(_clamp(lsfg.get("flowScale", 0.8), 0.25, 1.0, 0.8), 2)
+
+    return {
+        "id": profile_id,
+        "name": str(raw.get("name") or profile_id),
+        "modes": modes,
+        "tdp": int(tdp),
+        "resolution": resolution,
+        "fsr": {"enabled": bool(fsr.get("enabled", False)), "sharpness": sharpness},
+        "lsfg": {
+            "enabled": bool(lsfg.get("enabled", False)),
+            "multiplier": multiplier,
+            "flowScale": flow_scale,
+        },
+    }
+
+
+def normalize_data(raw):
+    """Normalise a whole settings document, filling in missing defaults."""
+    source = raw if isinstance(raw, dict) else {}
+    data = copy.deepcopy(DEFAULT_DATA)
+
+    defaults = source.get("defaults") if isinstance(source.get("defaults"), dict) else {}
+    for mode in MODES:
+        value = defaults.get(mode)
+        if isinstance(value, str) and value:
+            data["defaults"][mode] = value
+
+    profiles = source.get("profiles")
+    if isinstance(profiles, list):
+        normalized = []
+        seen = set()
+        for item in profiles:
+            profile = normalize_profile(item)
+            if profile and profile["id"] not in seen:
+                seen.add(profile["id"])
+                normalized.append(profile)
+        if normalized:
+            data["profiles"] = normalized
+
+    games = source.get("games")
+    if isinstance(games, dict):
+        for appid, game in games.items():
+            if not isinstance(game, dict):
+                continue
+            by_mode = game.get("byMode") if isinstance(game.get("byMode"), dict) else {}
+            entry = {"name": str(game.get("name") or appid), "byMode": {}}
+            for mode in MODES:
+                value = by_mode.get(mode)
+                if isinstance(value, str) and value:
+                    entry["byMode"][mode] = value
+            data["games"][str(appid)] = entry
+
+    settings = source.get("settings") if isinstance(source.get("settings"), dict) else {}
+    if isinstance(settings.get("autoApply"), bool):
+        data["settings"]["autoApply"] = settings["autoApply"]
+
+    state = source.get("state") if isinstance(source.get("state"), dict) else {}
+    for key in ("lastApplied", "lastResult"):
+        if isinstance(state.get(key), str):
+            data["state"][key] = state[key]
+
+    data["version"] = VERSION
+    return data
+
+
+def load():
+    with _lock:
+        try:
+            with open(settings_path(), "r", encoding="utf-8") as handle:
+                return normalize_data(json.load(handle))
+        except FileNotFoundError:
+            return copy.deepcopy(DEFAULT_DATA)
+        except Exception as error:
+            decky.logger.warning(f"game-profiles: could not read settings: {error}")
+            return copy.deepcopy(DEFAULT_DATA)
+
+
+def save(data):
+    normalized = normalize_data(data)
+    path = settings_path()
+    with _lock:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temporary = f"{path}.tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(normalized, handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    return normalized
+
+
+def resolve_profile(data, mode, appid=None):
+    """Pick the profile for a mode: per-game assignment -> global default."""
+    profile_id = None
+    if appid:
+        game = data.get("games", {}).get(str(appid), {})
+        profile_id = game.get("byMode", {}).get(mode)
+    if not profile_id:
+        profile_id = data.get("defaults", {}).get(mode)
+    for profile in data.get("profiles", []):
+        if profile["id"] == profile_id:
+            return profile
+    # Fall back to any profile that declares support for this mode.
+    for profile in data.get("profiles", []):
+        if mode in profile["modes"]:
+            return profile
+    return data["profiles"][0] if data.get("profiles") else None

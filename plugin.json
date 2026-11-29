@@ -1,11 +1,11 @@
 {
-  "name": "Example Plugin",
-  "author": "John Doe",
-  "flags": ["debug", "_root"],
+  "name": "Decky Game Profiles",
+  "author": "Juan Perez",
+  "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["template", "root"],
-    "description": "Decky example plugin.",
+    "tags": ["tuning", "profiles", "performance"],
+    "description": "One stop for tuning games by power state: TDP, resolution, Steam FSR and Lossless Scaling per profile, per game and per mode (battery / AC / docked).",
     "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
   }
 }

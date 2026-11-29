@@ -1,7 +1,7 @@
 {
-  "name": "decky-plugin-template",
-  "version": "0.0.1",
-  "description": "A template to quickly create decky plugins from scratch, based on TypeScript and webpack",
+  "name": "decky-game-profiles",
+  "version": "0.1.0",
+  "description": "A one stop for tunning games based on AC and HDMI status",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -15,9 +15,10 @@
   "keywords": [
     "decky",
     "plugin",
-    "plugin-template",
+    "tunning",
     "steam-deck",
-    "deck"
+    "deck",
+    "profiles"
   ],
   "author": "You <you@you.tld>",
   "license": "BSD-3-Clause",
