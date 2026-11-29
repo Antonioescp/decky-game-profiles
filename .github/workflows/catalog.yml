@@ -69,14 +69,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number }}
           FILE: ${{ steps.add.outputs.path }}
-        run: gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Añadido al catálogo / Added to the catalog: \`$FILE\`"
+        # Block scalars: a plain one cannot hold ": ".
+        run: |
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Añadido al catálogo / Added to the catalog: \`$FILE\`"
       - name: Report a failure
         if: failure() && steps.add.outputs.error
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number }}
           ERROR: ${{ steps.add.outputs.error }}
-        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "No se pudo añadir / Could not add: $ERROR"
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "No se pudo añadir / Could not add: $ERROR"
 
   build:
     if: github.event_name == 'push'
