@@ -1,6 +1,7 @@
 import type { CompatResult } from "./compat";
 
 export type Mode = "battery" | "ac" | "docked";
+export type ViewMode = "basic" | "expert";
 
 export const MODES: Mode[] = ["battery", "ac", "docked"];
 
@@ -41,7 +42,14 @@ export interface ProfilesData {
   defaults: Record<Mode, string>;
   profiles: Profile[];
   games: Record<string, GameEntry>;
-  settings: { autoApply: boolean; batteryLog: boolean };
+  settings: {
+    autoApply: boolean;
+    batteryLog: boolean;
+    /** "basic": the flat panel; "expert": collapsible sections + advanced options. */
+    viewMode: ViewMode;
+    /** Expert mode: open/closed state per collapsible section or group id. */
+    sections: Record<string, boolean>;
+  };
   state: { lastApplied: string | null; lastResult: string };
 }
 

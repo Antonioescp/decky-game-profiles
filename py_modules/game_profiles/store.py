@@ -64,7 +64,7 @@ DEFAULT_DATA = {
     },
     "profiles": DEFAULT_PROFILES,
     "games": {},
-    "settings": {"autoApply": True, "batteryLog": True},
+    "settings": {"autoApply": True, "batteryLog": True, "viewMode": "basic", "sections": {}},
     "state": {"lastApplied": None, "lastResult": "Sin aplicar todavía"},
 }
 
@@ -180,6 +180,13 @@ def normalize_data(raw):
     for key in ("autoApply", "batteryLog"):
         if isinstance(settings.get(key), bool):
             data["settings"][key] = settings[key]
+    if settings.get("viewMode") in ("basic", "expert"):
+        data["settings"]["viewMode"] = settings["viewMode"]
+    sections = settings.get("sections")
+    if isinstance(sections, dict):
+        data["settings"]["sections"] = {
+            str(key)[:40]: value for key, value in list(sections.items())[:50] if isinstance(value, bool)
+        }
 
     state = source.get("state") if isinstance(source.get("state"), dict) else {}
     for key in ("lastApplied", "lastResult"):

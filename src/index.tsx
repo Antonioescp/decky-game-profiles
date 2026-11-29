@@ -3,6 +3,7 @@ import {
   type DropdownItemProps,
   ConfirmModal,
   DialogButton,
+  Field,
   DropdownItem,
   Focusable,
   PanelSection,
@@ -17,6 +18,8 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Rea
 import {
   FaBatteryHalf,
   FaCheckCircle,
+  FaChevronDown,
+  FaChevronRight,
   FaExclamationTriangle,
   FaGamepad,
   FaMinusCircle,
@@ -110,6 +113,104 @@ function SectionLabel({ children }: { children: ReactNode }) {
         {children}
       </div>
     </PanelSectionRow>
+  );
+}
+
+function useExpert() {
+  return useController().data?.settings.viewMode === "expert";
+}
+
+function useSectionOpen(id: string, defaultOpen: boolean): [boolean, () => void] {
+  const state = useController();
+  const open = state.data?.settings.sections?.[id] ?? defaultOpen;
+  return [open, () => controller.setSectionOpen(id, !open)];
+}
+
+/** Focusable header with a chevron; A / tap toggles. */
+function CollapseHeader({
+  title,
+  open,
+  onToggle,
+  small,
+}: {
+  title: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  small?: boolean;
+}) {
+  const text: CSSProperties = small
+    ? { fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7 }
+    : { fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5 };
+  return (
+    <PanelSectionRow>
+      <Field
+        label={<span style={text}>{title}</span>}
+        focusable
+        highlightOnFocus
+        bottomSeparator="none"
+        padding="compact"
+        onActivate={onToggle}
+        onClick={onToggle}
+      >
+        <span style={{ display: "flex", opacity: 0.7 }}>{open ? <FaChevronDown /> : <FaChevronRight />}</span>
+      </Field>
+    </PanelSectionRow>
+  );
+}
+
+/**
+ * A panel section. Basic mode: a plain titled section, always open. Expert
+ * mode: collapsible, remembering its state in settings.sections[id].
+ */
+function Section({
+  id,
+  title,
+  defaultOpen = true,
+  children,
+}: {
+  id: string;
+  title: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const expert = useExpert();
+  const [open, toggle] = useSectionOpen(id, defaultOpen);
+  if (!expert) return <PanelSection title={title}>{children}</PanelSection>;
+  return (
+    <PanelSection>
+      <CollapseHeader title={title} open={open} onToggle={toggle} />
+      {open && children}
+    </PanelSection>
+  );
+}
+
+/** A labelled group inside a section; collapsible in expert mode. */
+function Group({
+  id,
+  title,
+  defaultOpen = true,
+  children,
+}: {
+  id: string;
+  title: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const expert = useExpert();
+  const [open, toggle] = useSectionOpen(id, defaultOpen);
+  if (!expert) {
+    return (
+      <>
+        <SectionLabel>{title}</SectionLabel>
+        {children}
+      </>
+    );
+  }
+  return (
+    <>
+      <CollapseHeader title={title} open={open} onToggle={toggle} small />
+      {open && children}
+    </>
   );
 }
 
@@ -262,8 +363,7 @@ function CompatSection() {
   const state = useController();
   const [checking, setChecking] = useState(false);
   return (
-    <>
-      <SectionLabel>Compatibilidad</SectionLabel>
+    <Group id="compat" title="Compatibilidad" defaultOpen={false}>
       {state.compat.length ? (
         state.compat.map((result) => <CompatRow key={result.id} result={result} />)
       ) : (
@@ -287,7 +387,7 @@ function CompatSection() {
           {checking ? "Comprobando…" : "Volver a comprobar"}
         </ButtonItem>
       </PanelSectionRow>
-    </>
+    </Group>
   );
 }
 
@@ -299,8 +399,8 @@ function CompatAlert() {
   return (
     <Banner tone="warn" icon={<FaExclamationTriangle />}>
       {broken.map((result) => `${result.name} ${result.version ?? ""}`.trim()).join(", ")}{" "}
-      {broken.length === 1 ? "no es compatible" : "no son compatibles"}: esa parte de los perfiles no se aplica. Detalles
-      en Ajustes → Compatibilidad.
+      {broken.length === 1 ? "no es compatible" : "no son compatibles"}: esa parte de los perfiles no se aplica.
+      Detalles en Ajustes → Compatibilidad.
     </Banner>
   );
 }
@@ -328,7 +428,11 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
             {state.busy && <span style={hint}> · aplicando…</span>}
           </div>
           {state.lastNotes.length ? (
-            <div>{state.lastNotes.map((note, index) => <NoteChip key={index} note={note} />)}</div>
+            <div>
+              {state.lastNotes.map((note, index) => (
+                <NoteChip key={index} note={note} />
+              ))}
+            </div>
           ) : (
             <div style={hint}>{state.lastResult}</div>
           )}
@@ -354,7 +458,7 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const selected = inGame ? assigned || "" : data.defaults[mode];
 
   return (
-    <PanelSection title="Perfil">
+    <Section id="profile" title="Perfil">
       <PanelSectionRow>
         <GuardedDropdownItem
           layout="below"
@@ -380,7 +484,7 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
           {state.busy ? "Aplicando…" : "Aplicar ahora"}
         </ButtonItem>
       </PanelSectionRow>
-    </PanelSection>
+    </Section>
   );
 }
 
@@ -391,8 +495,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const setEditingId = (id: string | null) => controller.setEditor({ profileId: id });
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
-  const profile =
-    data.profiles.find((item) => item.id === (editingId || state.activeProfileId)) || data.profiles[0];
+  const profile = data.profiles.find((item) => item.id === (editingId || state.activeProfileId)) || data.profiles[0];
 
   useEffect(() => {
     setNameDraft(profile?.name || null);
@@ -402,8 +505,11 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   if (!profile) return null;
   const patch = (values: Partial<Profile>) => controller.updateProfile(profile.id, values);
   const isActive = profile.id === state.activeProfileId;
+  const expert = state.data?.settings.viewMode === "expert";
 
-  if (!open) {
+  // Basic mode keeps the explicit "Editar perfiles…" / "Cerrar editor"
+  // buttons; expert mode uses the collapsible section header instead.
+  if (!expert && !open) {
     return (
       <PanelSection title="Perfiles">
         <PanelSectionRow>
@@ -436,7 +542,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
     );
 
   return (
-    <PanelSection title="Editar perfil">
+    <Section id="editor" title="Editar perfil" defaultOpen={false}>
       <PanelSectionRow>
         <GuardedDropdownItem
           layout="below"
@@ -462,146 +568,155 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         />
       </PanelSectionRow>
 
-      <SectionLabel>Rendimiento</SectionLabel>
-      <PanelSectionRow>
-        <SliderField
-          label="TDP"
-          description={`Rango del dispositivo: ${state.tdpLimits.min}–${state.tdpLimits.max} W. Lo aplica SimpleDeckyTDP.`}
-          min={state.tdpLimits.min}
-          max={state.tdpLimits.max}
-          step={1}
-          value={tdpDraft ?? profile.tdp}
-          showValue
-          valueSuffix=" W"
-          onChange={(tdp) => {
-            setTdpDraft(tdp);
-            patch({ tdp });
-          }}
-        />
-      </PanelSectionRow>
-
-      <SectionLabel>Pantalla</SectionLabel>
-      <PanelSectionRow>
-        <GuardedDropdownItem
-          layout="below"
-          label="Resolución"
-          description="Resolución máxima de Steam. Se aplica al lanzar el juego."
-          rgOptions={RESOLUTIONS.map((value) => ({ label: resolutionLabel(value), data: value }))}
-          selectedOption={profile.resolution}
-          onChange={({ data: resolution }) => patch({ resolution })}
-        />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ToggleField
-          label="Filtro FSR"
-          description="Recupera nitidez al jugar por debajo de la resolución nativa."
-          checked={profile.fsr.enabled}
-          onChange={(enabled) => patch({ fsr: { ...profile.fsr, enabled } })}
-        />
-      </PanelSectionRow>
-      {profile.fsr.enabled && (
+      <Group id="editor.performance" title="Rendimiento">
         <PanelSectionRow>
           <SliderField
-            label="Nitidez FSR"
-            description="0 = máxima nitidez, 5 = más suave."
-            min={0}
-            max={5}
+            label="TDP"
+            description={`Rango del dispositivo: ${state.tdpLimits.min}–${state.tdpLimits.max} W. Lo aplica SimpleDeckyTDP.`}
+            min={state.tdpLimits.min}
+            max={state.tdpLimits.max}
             step={1}
-            value={profile.fsr.sharpness}
+            value={tdpDraft ?? profile.tdp}
             showValue
-            onChange={(sharpness) => patch({ fsr: { ...profile.fsr, sharpness } })}
+            valueSuffix=" W"
+            onChange={(tdp) => {
+              setTdpDraft(tdp);
+              patch({ tdp });
+            }}
           />
         </PanelSectionRow>
-      )}
+      </Group>
 
-      <SectionLabel>Frame generation</SectionLabel>
-      <PanelSectionRow>
-        <ToggleField
-          label="Lossless Scaling (LSFG)"
-          description="Requiere ~/lsfg %command% en las opciones de lanzamiento del juego."
-          checked={profile.lsfg.enabled}
-          onChange={(enabled) => {
-            patch({ lsfg: { ...profile.lsfg, enabled } });
-            if (enabled) controller.refreshLsfgCheck();
-          }}
-        />
-      </PanelSectionRow>
-      {profile.lsfg.enabled && (
-        <>
-          {!isActive && <LsfgStatus />}
-          <PanelSectionRow>
-            <GuardedDropdownItem
-              label="Multiplicador"
-              rgOptions={MULTIPLIERS}
-              selectedOption={profile.lsfg.multiplier}
-              onChange={({ data: multiplier }) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
-            />
-          </PanelSectionRow>
+      <Group id="editor.display" title="Pantalla">
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            layout="below"
+            label="Resolución"
+            description="Resolución máxima de Steam. Se aplica al lanzar el juego."
+            rgOptions={RESOLUTIONS.map((value) => ({ label: resolutionLabel(value), data: value }))}
+            selectedOption={profile.resolution}
+            onChange={({ data: resolution }) => patch({ resolution })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Filtro FSR"
+            description="Recupera nitidez al jugar por debajo de la resolución nativa."
+            checked={profile.fsr.enabled}
+            onChange={(enabled) => patch({ fsr: { ...profile.fsr, enabled } })}
+          />
+        </PanelSectionRow>
+        {profile.fsr.enabled && (
           <PanelSectionRow>
             <SliderField
-              label="Flow scale"
-              description="Más bajo = menos coste de GPU, menos precisión."
-              min={0.25}
-              max={1}
-              step={0.05}
-              value={profile.lsfg.flowScale}
+              label="Nitidez FSR"
+              description="0 = máxima nitidez, 5 = más suave."
+              min={0}
+              max={5}
+              step={1}
+              value={profile.fsr.sharpness}
               showValue
-              onChange={(flowScale) => patch({ lsfg: { ...profile.lsfg, flowScale } })}
+              onChange={(sharpness) => patch({ fsr: { ...profile.fsr, sharpness } })}
             />
           </PanelSectionRow>
-        </>
-      )}
+        )}
+      </Group>
 
-      <SectionLabel>Disponible en</SectionLabel>
-      <PanelSectionRow>
-        <div style={hint}>Solo se puede asignar en estos modos. Al quitar un modo se borran sus asignaciones en él.</div>
-      </PanelSectionRow>
-      {MODES.map((target) => (
-        <PanelSectionRow key={target}>
+      <Group id="editor.framegen" title="Frame generation">
+        <PanelSectionRow>
           <ToggleField
-            label={MODE_LABELS[target]}
-            icon={MODE_ICONS[target]}
-            checked={profile.modes.includes(target)}
-            disabled={profile.modes.length === 1 && profile.modes.includes(target)}
-            onChange={(enabled) => toggleMode(target, enabled)}
+            label="Lossless Scaling (LSFG)"
+            description="Requiere ~/lsfg %command% en las opciones de lanzamiento del juego."
+            checked={profile.lsfg.enabled}
+            onChange={(enabled) => {
+              patch({ lsfg: { ...profile.lsfg, enabled } });
+              if (enabled) controller.refreshLsfgCheck();
+            }}
           />
         </PanelSectionRow>
-      ))}
+        {profile.lsfg.enabled && (
+          <>
+            {!isActive && <LsfgStatus />}
+            <PanelSectionRow>
+              <GuardedDropdownItem
+                label="Multiplicador"
+                rgOptions={MULTIPLIERS}
+                selectedOption={profile.lsfg.multiplier}
+                onChange={({ data: multiplier }) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
+              />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <SliderField
+                label="Flow scale"
+                description="Más bajo = menos coste de GPU, menos precisión."
+                min={0.25}
+                max={1}
+                step={0.05}
+                value={profile.lsfg.flowScale}
+                showValue
+                onChange={(flowScale) => patch({ lsfg: { ...profile.lsfg, flowScale } })}
+              />
+            </PanelSectionRow>
+          </>
+        )}
+      </Group>
 
-      <SectionLabel>Gestionar</SectionLabel>
-      <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          onClick={async () => {
-            const id = await controller.createProfile(mode, profile.id);
-            if (id) setEditingId(id);
-          }}
-        >
-          Duplicar perfil
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          onClick={async () => {
-            const id = await controller.createProfile(mode);
-            if (id) setEditingId(id);
-          }}
-        >
-          Nuevo perfil para {MODE_LABELS[mode]}
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={confirmDelete} disabled={data.profiles.length <= 1}>
-          Eliminar perfil
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => setOpen(false)}>
-          Cerrar editor
-        </ButtonItem>
-      </PanelSectionRow>
-    </PanelSection>
+      <Group id="editor.modes" title="Disponible en" defaultOpen={false}>
+        <PanelSectionRow>
+          <div style={hint}>
+            Solo se puede asignar en estos modos. Al quitar un modo se borran sus asignaciones en él.
+          </div>
+        </PanelSectionRow>
+        {MODES.map((target) => (
+          <PanelSectionRow key={target}>
+            <ToggleField
+              label={MODE_LABELS[target]}
+              icon={MODE_ICONS[target]}
+              checked={profile.modes.includes(target)}
+              disabled={profile.modes.length === 1 && profile.modes.includes(target)}
+              onChange={(enabled) => toggleMode(target, enabled)}
+            />
+          </PanelSectionRow>
+        ))}
+      </Group>
+
+      <Group id="editor.manage" title="Gestionar" defaultOpen={false}>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={async () => {
+              const id = await controller.createProfile(mode, profile.id);
+              if (id) setEditingId(id);
+            }}
+          >
+            Duplicar perfil
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={async () => {
+              const id = await controller.createProfile(mode);
+              if (id) setEditingId(id);
+            }}
+          >
+            Nuevo perfil para {MODE_LABELS[mode]}
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={confirmDelete} disabled={data.profiles.length <= 1}>
+            Eliminar perfil
+          </ButtonItem>
+        </PanelSectionRow>
+      </Group>
+      {!expert && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => setOpen(false)}>
+            Cerrar editor
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+    </Section>
   );
 }
 
@@ -632,10 +747,16 @@ function StatTile({ label, value, sub }: { label: string; value: string; sub?: s
   return (
     <div style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: 4, background: "rgba(255,255,255,0.05)" }}>
       <div style={{ ...hint, whiteSpace: "nowrap" }}>{label}</div>
-      <div style={{ fontSize: 18, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      <div
+        style={{ fontSize: 18, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+      >
         {value}
       </div>
-      {sub && <div style={{ ...hint, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</div>}
+      {sub && (
+        <div style={{ ...hint, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {sub}
+        </div>
+      )}
     </div>
   );
 }
@@ -730,8 +851,11 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const [summary, setSummary] = useState<BatterySummary | null>(null);
   const [history, setHistory] = useState<BatteryPoint[]>([]);
   const chartSeconds = state.chartSeconds;
-  // The panel stays mounted (alwaysRender), so only poll while it is shown.
-  const visible = useQuickAccessVisible();
+  // The panel stays mounted (alwaysRender), so only poll while it is shown,
+  // and not while the section is collapsed in expert mode.
+  const quickAccessVisible = useQuickAccessVisible();
+  const collapsed = data.settings.viewMode === "expert" && !(data.settings.sections?.battery ?? false);
+  const visible = quickAccessVisible && !collapsed;
 
   useEffect(() => {
     if (!visible) return;
@@ -756,11 +880,11 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const battery = summary?.battery;
   if (!summary || !battery) {
     return (
-      <PanelSection title="Batería">
+      <Section id="battery" title="Batería" defaultOpen={false}>
         <PanelSectionRow>
           <div style={hint}>{summary ? "No se encontró batería." : "Leyendo batería…"}</div>
         </PanelSectionRow>
-      </PanelSection>
+      </Section>
     );
   }
 
@@ -785,16 +909,24 @@ function BatterySection({ data }: { data: ProfilesData }) {
         strOKButtonText="Borrar"
         strCancelButtonText="Cancelar"
         bDestructiveWarning
-        onOK={() => controller.resetBattery(appid).then(() => controller.batterySummary(appid)).then(setSummary)}
+        onOK={() =>
+          controller
+            .resetBattery(appid)
+            .then(() => controller.batterySummary(appid))
+            .then(setSummary)
+        }
       />,
     );
 
   return (
-    <PanelSection title="Batería">
+    <Section id="battery" title="Batería" defaultOpen={false}>
       {/* 1. Now: three tiles, then what the current session averages. */}
       <PanelSectionRow>
         <div style={{ display: "flex", gap: 6 }}>
-          <StatTile label="Consumo" value={discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"} />
+          <StatTile
+            label="Consumo"
+            value={discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"}
+          />
           <StatTile label="Restante" value={remaining !== null ? formatDuration(remaining) : "—"} />
           <StatTile label="Carga" value={battery.capacity !== null ? `${battery.capacity} %` : "—"} />
         </div>
@@ -810,43 +942,49 @@ function BatterySection({ data }: { data: ProfilesData }) {
       </PanelSectionRow>
 
       {/* 2. Over time. */}
-      <SectionLabel>Descarga</SectionLabel>
-      <PanelSectionRow>
-        <RangeSelector value={chartSeconds} onChange={(seconds) => controller.setChartSeconds(seconds)} />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <div style={{ paddingTop: 6 }}>
-          <BatteryChart points={history} seconds={chartSeconds} />
-        </div>
-      </PanelSectionRow>
+      <Group id="battery.chart" title="Descarga">
+        <PanelSectionRow>
+          <RangeSelector value={chartSeconds} onChange={(seconds) => controller.setChartSeconds(seconds)} />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <div style={{ paddingTop: 6 }}>
+            <BatteryChart points={history} seconds={chartSeconds} />
+          </div>
+        </PanelSectionRow>
+      </Group>
 
       {/* 3. Compare profiles for this game, lowest draw first. */}
-      <SectionLabel>Comparar perfiles</SectionLabel>
-      {entries.length ? (
-        entries.map((entry) => (
-          <BatteryRow
-            key={entry.profileId}
-            entry={entry}
-            fullWh={battery.full_wh}
-            active={entry.profileId === state.activeProfileId}
-            maxWatts={maxWatts}
-          />
-        ))
-      ) : (
-        <PanelSectionRow>
-          <div style={hint}>Juega al menos un minuto en batería con un perfil para verlo aquí.</div>
-        </PanelSectionRow>
-      )}
+      <Group id="battery.compare" title="Comparar perfiles">
+        {entries.length ? (
+          entries.map((entry) => (
+            <BatteryRow
+              key={entry.profileId}
+              entry={entry}
+              fullWh={battery.full_wh}
+              active={entry.profileId === state.activeProfileId}
+              maxWatts={maxWatts}
+            />
+          ))
+        ) : (
+          <PanelSectionRow>
+            <div style={hint}>Juega al menos un minuto en batería con un perfil para verlo aquí.</div>
+          </PanelSectionRow>
+        )}
+      </Group>
 
       {/* 4. Housekeeping. */}
       {entries.length > 0 && (
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={confirmReset} description={<span style={{ wordBreak: "break-all" }}>Registro CSV: {summary.logPath}</span>}>
+          <ButtonItem
+            layout="below"
+            onClick={confirmReset}
+            description={<span style={{ wordBreak: "break-all" }}>Registro CSV: {summary.logPath}</span>}
+          >
             Borrar mediciones de este juego
           </ButtonItem>
         </PanelSectionRow>
       )}
-    </PanelSection>
+    </Section>
   );
 }
 
@@ -857,7 +995,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const game = data.games[appid];
 
   return (
-    <PanelSection title="Este juego por modo">
+    <Section id="game" title="Este juego por modo">
       {MODES.map((target) => (
         <PanelSectionRow key={target}>
           <GuardedDropdownItem
@@ -880,7 +1018,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
           />
         </PanelSectionRow>
       ))}
-    </PanelSection>
+    </Section>
   );
 }
 
@@ -904,7 +1042,15 @@ function Content() {
       <GameAssignments data={state.data} mode={mode} />
       <ProfileEditor data={state.data} mode={mode} />
       <BatterySection data={state.data} />
-      <PanelSection title="Ajustes">
+      <Section id="settings" title="Ajustes" defaultOpen={false}>
+        <PanelSectionRow>
+          <ToggleField
+            label="Modo experto"
+            description="Secciones plegables y opciones avanzadas de SimpleDeckyTDP y LSFG."
+            checked={state.data.settings.viewMode === "expert"}
+            onChange={(enabled) => controller.setViewMode(enabled ? "expert" : "basic")}
+          />
+        </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
             label="Aplicar automáticamente"
@@ -922,7 +1068,7 @@ function Content() {
           />
         </PanelSectionRow>
         <CompatSection />
-      </PanelSection>
+      </Section>
     </>
   );
 }

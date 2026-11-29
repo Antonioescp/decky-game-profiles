@@ -122,6 +122,15 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(data["games"]["1"]["byMode"], {"ac": "battery-performance"})
         self.assertEqual(data["defaults"]["battery"], "battery-endurance")
 
+    def test_view_settings_are_validated(self):
+        raw = copy.deepcopy(store.DEFAULT_DATA)
+        raw["settings"] = {"viewMode": "expert", "sections": {"battery": True, "x": "nope"}}
+        data = store.normalize_data(raw)
+        self.assertEqual(data["settings"]["viewMode"], "expert")
+        self.assertEqual(data["settings"]["sections"], {"battery": True})
+        raw["settings"] = {"viewMode": "hacker"}
+        self.assertEqual(store.normalize_data(raw)["settings"]["viewMode"], "basic")
+
     def test_roundtrip(self):
         data = store.load()
         data["defaults"]["battery"] = "battery-performance"

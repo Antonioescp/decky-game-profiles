@@ -16,6 +16,7 @@ import type {
   ModeState,
   Profile,
   ProfilesData,
+  ViewMode,
 } from "./types";
 import { MODE_LABELS } from "./types";
 import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
@@ -624,6 +625,20 @@ class Controller {
     if (!this.state.data) return;
     await this.commit({ ...this.state.data, settings: { ...this.state.data.settings, autoApply: enabled } });
     if (enabled) this.requestApply("settings");
+  }
+
+  /** Switching to expert opens "Ajustes" so the toggle just used stays in view. */
+  async setViewMode(viewMode: ViewMode) {
+    if (!this.state.data) return;
+    const settings = this.state.data.settings;
+    const sections = viewMode === "expert" ? { ...settings.sections, settings: true } : settings.sections;
+    await this.commit({ ...this.state.data, settings: { ...settings, viewMode, sections } });
+  }
+
+  async setSectionOpen(id: string, open: boolean) {
+    if (!this.state.data) return;
+    const settings = this.state.data.settings;
+    await this.commit({ ...this.state.data, settings: { ...settings, sections: { ...settings.sections, [id]: open } } });
   }
 
   async setBatteryLog(enabled: boolean) {
