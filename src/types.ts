@@ -80,6 +80,8 @@ export interface ControllerState {
   tdpLimits: TdpLimits;
   lsfgCheck: LsfgCheck | null;
   editor: EditorState;
+  /** Time window of the battery chart, in seconds. */
+  chartSeconds: number;
 }
 
 /**
@@ -130,4 +132,15 @@ export interface BatterySummary {
   session: { appid: string; profileId: string; profile: string; startedAt: number; seconds: number; energyWh: number } | null;
   entries: BatteryEntry[];
   logPath: string;
+}
+
+/** One (possibly averaged) battery sample for the chart. */
+export interface BatteryPoint {
+  t: number;
+  capacity: number | null;
+  /** Draw in W; null while charging. */
+  power: number | null;
+  charging: boolean;
+  profileId: string;
+  profile: string;
 }

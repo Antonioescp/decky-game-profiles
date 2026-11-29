@@ -11,6 +11,7 @@ Two files live in the plugin settings directory:
   rotated to battery_log.1.csv when it grows past MAX_LOG_BYTES.
 """
 
+import collections
 import csv
 import glob
 import json
@@ -27,6 +28,9 @@ MAX_LOG_BYTES = 5 * 1024 * 1024
 # Write the stats file every N samples; context changes always flush.
 FLUSH_EVERY = 6
 POWER_SUPPLY_GLOB = "/sys/class/power_supply/*"
+# In-memory history for the chart: 3 h at one sample every 10 s.
+HISTORY_SECONDS = 3 * 3600
+HISTORY_POINTS = 120  # max points returned to the UI per series
 CSV_FIELDS = ["time", "appid", "game", "profile_id", "profile", "status", "capacity", "power_w", "energy_wh"]
 
 
@@ -119,6 +123,8 @@ class BatteryLogger:
         self._pending = 0
         self.enabled = True
         self.stats = self._load()
+        self.history = collections.deque(maxlen=int(HISTORY_SECONDS / SAMPLE_INTERVAL_S) + 10)
+        self._backfill_history()
 
     # ---- persistence ----------------------------------------------------
 
@@ -131,6 +137,31 @@ class BatteryLogger:
         except (OSError, ValueError):
             pass
         return {"version": 1, "entries": {}}
+
+    def _backfill_history(self):
+        """Seed the chart from the CSV tail so a plugin reload keeps it."""
+        path = log_path()
+        cutoff = self._clock() - HISTORY_SECONDS
+        try:
+            with open(path, "r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))[-self.history.maxlen:]
+        except (OSError, csv.Error):
+            return
+        for row in rows:
+            try:
+                moment = time.mktime(time.strptime(row["time"], "%Y-%m-%dT%H:%M:%S"))
+                if moment < cutoff:
+                    continue
+                self.history.append({
+                    "t": moment,
+                    "capacity": int(row["capacity"]) if row.get("capacity") else None,
+                    "power": float(row["power_w"]) if row.get("power_w") else None,
+                    "charging": row.get("status") != "Discharging",
+                    "profileId": row.get("profile_id", ""),
+                    "profile": row.get("profile", ""),
+                })
+            except (KeyError, ValueError, OverflowError):
+                continue
 
     def _flush(self):
         self._pending = 0
@@ -203,6 +234,15 @@ class BatteryLogger:
                 self._last = None
                 return snapshot
             discharging = snapshot["status"] == "Discharging" and snapshot["power_w"] is not None
+            self.history.append({
+                "t": now,
+                "capacity": snapshot["capacity"],
+                # Draw while charging is not battery drain: leave it out.
+                "power": snapshot["power_w"] if discharging else None,
+                "charging": not discharging,
+                "profileId": self._context["profileId"],
+                "profile": self._context["profile"],
+            })
             if not discharging:
                 self._last = None
                 return snapshot
@@ -252,6 +292,34 @@ class BatteryLogger:
                 "entries": entries,
                 "logPath": log_path(),
             }
+
+    def history_points(self, seconds=3600, max_points=HISTORY_POINTS):
+        """Samples from the last `seconds`, averaged into at most `max_points`.
+
+        Each bucket keeps the profile of its last sample, so profile switches
+        still show up after downsampling.
+        """
+        with self._lock:
+            cutoff = self._clock() - max(60, float(seconds))
+            points = [dict(point) for point in self.history if point["t"] >= cutoff]
+        if len(points) <= max_points:
+            return points
+        size = len(points) / max_points
+        buckets = []
+        for index in range(max_points):
+            chunk = points[int(index * size):int((index + 1) * size)] or [points[-1]]
+            powers = [p["power"] for p in chunk if p["power"] is not None]
+            capacities = [p["capacity"] for p in chunk if p["capacity"] is not None]
+            last = chunk[-1]
+            buckets.append({
+                "t": last["t"],
+                "capacity": round(sum(capacities) / len(capacities)) if capacities else None,
+                "power": sum(powers) / len(powers) if powers else None,
+                "charging": all(p["charging"] for p in chunk),
+                "profileId": last["profileId"],
+                "profile": last["profile"],
+            })
+        return buckets
 
     def reset(self, appid=None):
         with self._lock:

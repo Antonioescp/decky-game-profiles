@@ -48,6 +48,11 @@ class Plugin:
             return None
         return self.battery.summary(appid)
 
+    async def get_battery_history(self, seconds=3600):
+        if self.battery is None:
+            return []
+        return self.battery.history_points(seconds)
+
     async def reset_battery_stats(self, appid=None):
         if self.battery is None:
             return False

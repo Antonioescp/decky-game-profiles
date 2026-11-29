@@ -12,12 +12,14 @@ import {
 import { definePlugin } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { FaBatteryHalf, FaCheckCircle, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
+import { BatteryChart } from "./BatteryChart";
 import { controller } from "./controller";
 import {
   MODE_LABELS,
   MODES,
   type ApplyNote,
   type BatteryEntry,
+  type BatteryPoint,
   type BatterySummary,
   type Mode,
   type Profile,
@@ -484,6 +486,11 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
 }
 
 const BATTERY_POLL_MS = 5000;
+const CHART_RANGES = [
+  { label: "30 min", data: 1800 },
+  { label: "1 hora", data: 3600 },
+  { label: "3 horas", data: 10800 },
+];
 // Averages over less than this are shown but flagged as unreliable.
 const RELIABLE_SECONDS = 10 * 60;
 
@@ -528,20 +535,26 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const state = useController();
   const appid = state.gameId || "default";
   const [summary, setSummary] = useState<BatterySummary | null>(null);
+  const [history, setHistory] = useState<BatteryPoint[]>([]);
+  const chartSeconds = state.chartSeconds;
 
   useEffect(() => {
     let alive = true;
     const refresh = () =>
-      controller.batterySummary(appid).then((result) => {
-        if (alive) setSummary(result);
-      });
+      Promise.all([controller.batterySummary(appid), controller.batteryHistory(chartSeconds)]).then(
+        ([result, points]) => {
+          if (!alive) return;
+          setSummary(result);
+          setHistory(points);
+        },
+      );
     refresh();
     const timer = setInterval(refresh, BATTERY_POLL_MS);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [appid, data.settings.batteryLog]);
+  }, [appid, chartSeconds, data.settings.batteryLog]);
 
   if (!data.settings.batteryLog) return null;
   const battery = summary?.battery;
@@ -599,6 +612,19 @@ function BatterySection({ data }: { data: ProfilesData }) {
               ? `Sesión con ${session.profile}: ${formatDuration(session.seconds)} · ${averageWatts(session).toFixed(1)} W de media`
               : "Midiendo… (una muestra cada 10 s)"}
         </div>
+      </PanelSectionRow>
+
+      <SectionLabel>Descarga</SectionLabel>
+      <PanelSectionRow>
+        <DropdownItem
+          label="Periodo"
+          rgOptions={CHART_RANGES}
+          selectedOption={chartSeconds}
+          onChange={({ data: seconds }) => controller.setChartSeconds(seconds)}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <BatteryChart points={history} seconds={chartSeconds} />
       </PanelSectionRow>
 
       {entries.length > 0 && (

@@ -235,6 +235,27 @@ class BatteryTests(unittest.TestCase):
         logger.reset("123")
         self.assertEqual(logger.summary("123")["entries"], [])
 
+    def test_history_downsamples_and_keeps_profile_switches(self):
+        clock = [10_000.0]
+        reading = {"status": "Discharging", "capacity": 90, "power_w": 15.0, "energy_wh": 40.0, "full_wh": 50.0}
+        logger = battery.BatteryLogger(reader=lambda: reading, clock=lambda: clock[0])
+        logger.history.clear()
+        logger.set_context("1", "G", "a", "A")
+        for index in range(300):
+            if index == 200:
+                logger.set_context("1", "G", "b", "B")
+            logger.sample()
+            clock[0] += 10
+        points = logger.history_points(3600, max_points=50)
+        self.assertEqual(len(points), 50)
+        self.assertEqual(points[0]["profileId"], "a")
+        self.assertEqual(points[-1]["profileId"], "b")
+        # Charging samples carry no drain.
+        reading = {**reading, "status": "Charging"}
+        logger.sample()
+        self.assertIsNone(logger.history[-1]["power"])
+        self.assertTrue(logger.history[-1]["charging"])
+
 
 if __name__ == "__main__":
     unittest.main()

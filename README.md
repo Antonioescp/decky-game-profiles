@@ -65,6 +65,8 @@ Con **Registrar consumo de batería** activado (por defecto), el backend lee `/s
 
 El panel muestra el consumo actual, el tiempo restante estimado, la sesión en curso y, para el juego abierto, cada perfil con su consumo medio (W), % de batería por hora y autonomía estimada con carga completa. Las medias con menos de 10 minutos medidos se marcan como "pocos datos".
 
+El gráfico **Descarga** muestra, para los últimos 30 min, 1 h o 3 h, el % de batería y el consumo en W como dos gráficos apilados con el mismo eje de tiempo. Los cambios de perfil aparecen como líneas discontinuas con el nombre del perfil, y los tramos cargando dejan un hueco en el consumo. El backend guarda en memoria hasta 3 h de muestras (y las recupera del CSV al reiniciarse) y envía como máximo 120 puntos por serie.
+
 En el directorio de ajustes del plugin:
 - `battery_stats.json`: los acumulados que muestra el panel.
 - `battery_log.csv`: cada muestra (hora, juego, perfil, estado, %, W, Wh) para analizarla fuera; rota a `battery_log.1.csv` al pasar de 5 MB.

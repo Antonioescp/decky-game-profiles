@@ -10,6 +10,7 @@ import type {
   GameEntry,
   Mode,
   ApplyNote,
+  BatteryPoint,
   BatterySummary,
   LsfgCheck,
   ModeState,
@@ -40,6 +41,7 @@ const getPlugins = (): Promise<Array<{ name: string }>> => deckyBackend().call("
 const backendLog = callable<[string, string], void>("log");
 const setBatteryContext = callable<[string, string, string, string], void>("set_battery_context");
 const getBattery = callable<[string | null], BatterySummary | null>("get_battery");
+const getBatteryHistory = callable<[number], BatteryPoint[]>("get_battery_history");
 const resetBatteryStats = callable<[string | null], boolean>("reset_battery_stats");
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
@@ -106,6 +108,7 @@ class Controller {
     lastNotes: [],
     lsfgCheck: null,
     editor: { open: false, profileId: null },
+    chartSeconds: 3600,
     busy: false,
     tdpLimits: { min: 4, max: 40 },
   };
@@ -541,6 +544,19 @@ class Controller {
     } catch (error) {
       this.log(`battery summary failed: ${error}`, "warning");
       return null;
+    }
+  }
+
+  setChartSeconds(seconds: number) {
+    this.set({ chartSeconds: seconds });
+  }
+
+  async batteryHistory(seconds: number): Promise<BatteryPoint[]> {
+    try {
+      return (await getBatteryHistory(seconds)) || [];
+    } catch (error) {
+      this.log(`battery history failed: ${error}`, "warning");
+      return [];
     }
   }
 
