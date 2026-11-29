@@ -13,7 +13,7 @@ import {
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { definePlugin, useQuickAccessVisible } from "@decky/api";
+import { definePlugin, toaster, useQuickAccessVisible } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   FaBatteryHalf,
@@ -24,6 +24,7 @@ import {
   FaGamepad,
   FaMinusCircle,
   FaPlug,
+  FaRedoAlt,
   FaTimesCircle,
   FaTv,
 } from "react-icons/fa";
@@ -115,6 +116,49 @@ function SectionLabel({ children }: { children: ReactNode }) {
       </div>
     </PanelSectionRow>
   );
+}
+
+/**
+ * Marks an option that only takes effect when the game is (re)launched.
+ * Icon + text, so it does not rely on colour.
+ */
+function RestartBadge() {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 3,
+        marginLeft: 6,
+        padding: "0 6px",
+        borderRadius: 8,
+        fontSize: 10,
+        fontWeight: 600,
+        verticalAlign: "middle",
+        color: "#ffd54f",
+        border: "1px solid rgba(255, 213, 79, 0.6)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <FaRedoAlt size={8} /> Reinicio
+    </span>
+  );
+}
+
+function RestartLabel({ children }: { children: ReactNode }) {
+  return (
+    <span>
+      {children}
+      <RestartBadge />
+    </span>
+  );
+}
+
+/** Changing a launch-time option of the profile in use while a game runs. */
+function notifyRestart(what: string) {
+  const state = controller.state;
+  if (!state.gameId || state.gameId === "default") return;
+  toaster.toast({ title: "Game Profiles", body: `Reinicia ${state.gameName || "el juego"} para aplicar ${what}.` });
 }
 
 function useExpert() {
@@ -726,6 +770,11 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         />
       </PanelSectionRow>
       <PanelSectionRow>
+        <div style={hint}>
+          Las opciones con <RestartBadge /> solo se aplican al lanzar el juego.
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
         <TextField
           label="Nombre"
           value={nameDraft ?? profile.name}
@@ -769,11 +818,14 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         <PanelSectionRow>
           <GuardedDropdownItem
             layout="below"
-            label="Resolución"
+            label={<RestartLabel>Resolución</RestartLabel>}
             description="Resolución máxima de Steam. Se aplica al lanzar el juego."
             rgOptions={RESOLUTIONS.map((value) => ({ label: resolutionLabel(value), data: value }))}
             selectedOption={profile.resolution}
-            onChange={({ data: resolution }) => patch({ resolution })}
+            onChange={({ data: resolution }) => {
+              patch({ resolution });
+              if (isActive && resolution !== profile.resolution) notifyRestart("la resolución");
+            }}
           />
         </PanelSectionRow>
         <PanelSectionRow>
@@ -850,13 +902,18 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
                 </PanelSectionRow>
                 <PanelSectionRow>
                   <GuardedDropdownItem
-                    label="Límite de FPS base"
+                    layout="below"
+                    label={<RestartLabel>Límite de FPS base</RestartLabel>}
                     description="Antes del multiplicador. Solo juegos DirectX; se aplica al lanzar el juego."
                     rgOptions={FPS_CAP_OPTIONS}
                     selectedOption={profile.lsfg.fpsCap ?? UNSET}
-                    onChange={({ data }) =>
-                      patch({ lsfg: { ...profile.lsfg, fpsCap: data === UNSET ? undefined : data } })
-                    }
+                    onChange={({ data }) => {
+                      const fpsCap = data === UNSET ? undefined : data;
+                      patch({ lsfg: { ...profile.lsfg, fpsCap } });
+                      if (isActive && fpsCap !== undefined && fpsCap !== profile.lsfg.fpsCap) {
+                        notifyRestart("el límite de FPS");
+                      }
+                    }}
                   />
                 </PanelSectionRow>
               </>
