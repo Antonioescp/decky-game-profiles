@@ -33,7 +33,7 @@ import {
 } from "react-icons/fa";
 import { BatteryChart } from "./BatteryChart";
 import type { CompatResult } from "./compat";
-import { submissionUrl } from "./catalog";
+import { issueUrl, submissionUrl } from "./catalog";
 import { controller } from "./controller";
 import { LANGUAGES, t, type Language } from "./i18n";
 import {
@@ -508,6 +508,7 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </div>
       </PanelSectionRow>
       <ActiveRuntime data={data} />
+      <CommunityMatch />
       {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgStatus />}
       <CompatAlert />
     </PanelSection>
@@ -515,6 +516,57 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
 }
 
 const RUNTIME_POLL_MS = 15000;
+
+/**
+ * With a game running, its best community profile for this player, if the
+ * catalog has any: opens the import preview. The rest are in Shared profiles.
+ */
+function CommunityMatch() {
+  const state = useController();
+  const visible = useQuickAccessVisible();
+  const device = useDevice();
+  const appid = state.gameId && state.gameId !== "default" ? state.gameId : null;
+  const [entries, setEntries] = useState<CatalogEntry[]>([]);
+
+  useEffect(() => {
+    setEntries([]);
+    if (!visible || !appid) return;
+    let alive = true;
+    controller.catalogProfiles(appid).then((result) => alive && setEntries(result.ok ? result.profiles : []));
+    return () => {
+      alive = false;
+    };
+  }, [appid, visible]);
+
+  if (!appid || !entries.length) return null;
+  const best = rankCatalog(entries, device, state.mode?.mode ?? null)[0];
+  const same = Boolean(device?.model && best.share.device?.model === device.model);
+  const watts = best.share.battery?.watts;
+  const total = watts && best.share.battery?.fullWh ? (best.share.battery.fullWh / watts) * 3600 : null;
+  return (
+    <PanelSectionRow>
+      <ButtonItem
+        layout="below"
+        description={[
+          best.share.profile.name,
+          best.share.device && (same ? `${best.share.device.name} ✓` : best.share.device.name),
+          total !== null && t("{time} in total", { time: formatDuration(total) }),
+          entries.length > 1 && t("{count} more in Shared profiles", { count: entries.length - 1 }),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        onClick={() => {
+          controller.setSectionOpen("shared", true);
+          showImport(best.share, best.issue);
+        }}
+      >
+        {t(entries.length === 1 ? "1 community profile for this game" : "{count} community profiles for this game", {
+          count: entries.length,
+        })}
+      </ButtonItem>
+    </PanelSectionRow>
+  );
+}
 
 /**
  * Battery runtime of the active profile in this game, from its measured
@@ -1681,7 +1733,16 @@ function importWarnings(share: SharedProfile, device: DeviceInfo | null, firmwar
   return warnings;
 }
 
-function ImportModal({ share, closeModal }: { share: SharedProfile; closeModal?: () => void }) {
+function ImportModal({
+  share,
+  issue,
+  closeModal,
+}: {
+  share: SharedProfile;
+  /** Catalog submission issue, to vote on. */
+  issue?: number | null;
+  closeModal?: () => void;
+}) {
   const state = useController();
   const device = useDevice();
   const running = state.gameId && state.gameId !== "default" ? state.gameId : null;
@@ -1743,6 +1804,17 @@ function ImportModal({ share, closeModal }: { share: SharedProfile; closeModal?:
         <DialogButton style={{ flex: 1 }} onClick={closeModal}>
           {t("Cancel")}
         </DialogButton>
+        {issue ? (
+          <DialogButton
+            style={{ flex: 1 }}
+            onClick={() => {
+              Navigation.NavigateToExternalWeb(issueUrl(issue));
+              closeModal?.();
+            }}
+          >
+            {t("Vote 👍 on GitHub")}
+          </DialogButton>
+        ) : null}
         <DialogButton style={{ flex: 1 }} disabled={busy} onClick={confirm}>
           {t("Import")}
         </DialogButton>
@@ -1751,7 +1823,8 @@ function ImportModal({ share, closeModal }: { share: SharedProfile; closeModal?:
   );
 }
 
-const showImport = (share: SharedProfile) => showModal(<ImportModal share={share} />);
+const showImport = (share: SharedProfile, issue?: number | null) =>
+  showModal(<ImportModal share={share} issue={issue} />);
 
 /** One row per shared profile in a list (files, catalog): opens the import preview. */
 function ShareRow({
@@ -1760,6 +1833,8 @@ function ShareRow({
   nowWh,
   extra,
   hideGame,
+  votes,
+  onOpen,
 }: {
   share: SharedProfile;
   device: DeviceInfo | null;
@@ -1767,6 +1842,8 @@ function ShareRow({
   extra?: string;
   /** In a list of one game's profiles the game name would only repeat. */
   hideGame?: boolean;
+  votes?: number;
+  onOpen?: () => void;
 }) {
   const same = Boolean(device && share.device && device.model === share.device.model);
   const watts = share.battery?.watts;
@@ -1774,6 +1851,7 @@ function ShareRow({
   const left = watts && nowWh ? (nowWh / watts) * 3600 : null;
   const description = [
     !hideGame && share.game?.name,
+    Boolean(votes) && `👍 ${votes}`,
     share.device && (same ? `${share.device.name} ✓` : share.device.name),
     watts && `${watts.toFixed(1)} W`,
     runtime !== null && t("{time} in total", { time: formatDuration(runtime) }),
@@ -1784,7 +1862,7 @@ function ShareRow({
     .join(" · ");
   return (
     <PanelSectionRow>
-      <ButtonItem layout="below" description={description} onClick={() => showImport(share)}>
+      <ButtonItem layout="below" description={description} onClick={onOpen || (() => showImport(share))}>
         {share.profile.name} · {`TDP\u00a0${share.profile.tdp}\u00a0W`}
       </ButtonItem>
     </PanelSectionRow>
@@ -1815,9 +1893,41 @@ function catalogAge(age?: number) {
   return t("Offline: saved copy from {time} ago.", { time: formatDuration(Math.max(60, age)) });
 }
 
+const CATALOG_FIRST_PAGE = 5;
+const CATALOG_PAGE = 10;
+const CATALOG_SEARCH_RESULTS = 20;
+
+/** Best first for this player: same device, current mode, votes, time measured. */
+function rankCatalog(entries: CatalogEntry[], device: DeviceInfo | null, mode: Mode | null) {
+  const score = (entry: CatalogEntry) => [
+    Number(Boolean(device?.model) && entry.share.device?.model === device?.model),
+    Number(Boolean(mode) && entry.share.profile.modes.includes(mode as Mode)),
+    entry.votes,
+    entry.share.battery?.minutes ?? 0,
+  ];
+  return [...entries].sort((a, b) => {
+    const left = score(a);
+    const right = score(b);
+    for (let index = 0; index < left.length; index++) {
+      if (left[index] !== right[index]) return right[index] - left[index];
+    }
+    return 0;
+  });
+}
+
+/** Installed on this device, according to Steam. */
+function isInstalled(appid: string) {
+  try {
+    return Boolean((window as any).appStore?.GetAppOverviewByAppID(Number(appid))?.installed);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The community catalog: the running game's profiles (same device first) or,
- * outside a game, the games that have profiles, to pick one.
+ * The community catalog. With a game running (or one picked), its profiles,
+ * best first, a page at a time. Otherwise the installed games that have
+ * profiles, and a search over the whole catalog.
  */
 function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: number | null }) {
   const state = useController();
@@ -1826,29 +1936,50 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
   const [games, setGames] = useState<CatalogResult<{ games: CatalogGame[] }> | null>(null);
   const [profiles, setProfiles] = useState<CatalogResult<{ profiles: CatalogEntry[] }> | null>(null);
   const [loading, setLoading] = useState(false);
+  const [shown, setShown] = useState(CATALOG_FIRST_PAGE);
+  const [query, setQuery] = useState("");
   const [open] = useSectionOpen("shared.catalog", true);
   const appid = running || picked?.appid || null;
 
-  const load = async () => {
+  const load = async (refresh = false) => {
     setLoading(true);
     try {
-      if (appid) setProfiles(await controller.catalogProfiles(appid));
-      else setGames(await controller.catalogGames());
+      if (appid) setProfiles(await controller.catalogProfiles(appid, refresh));
+      else setGames(await controller.catalogGames(refresh));
     } finally {
       setLoading(false);
     }
   };
   useEffect(() => {
     setProfiles(null);
+    setShown(CATALOG_FIRST_PAGE);
     if (open) load();
   }, [open, appid]);
 
-  const sameFirst = (entries: CatalogEntry[]) =>
-    [...entries].sort(
-      (a, b) =>
-        Number(b.share.device?.model === device?.model) - Number(a.share.device?.model === device?.model),
-    );
   const result = appid ? profiles : games;
+  const ranked = profiles?.ok ? rankCatalog(profiles.profiles, device, state.mode?.mode ?? null) : [];
+  const needle = query.trim().toLowerCase();
+  const gameList = !games?.ok
+    ? []
+    : needle
+      ? games.games.filter((game) => game.name.toLowerCase().includes(needle)).slice(0, CATALOG_SEARCH_RESULTS)
+      : games.games.filter((game) => isInstalled(game.appid));
+  const gameRow = (game: CatalogGame) => (
+    <PanelSectionRow key={game.appid}>
+      <ButtonItem
+        layout="below"
+        description={[
+          t(game.count === 1 ? "1 profile" : "{count} profiles", { count: game.count }),
+          device?.model && game.devices.includes(device.model) && t("some for your device"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        onClick={() => setPicked(game)}
+      >
+        {game.name}
+      </ButtonItem>
+    </PanelSectionRow>
+  );
 
   return (
     <Group id="shared.catalog" title={t("Community catalog")}>
@@ -1883,34 +2014,68 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
           <div style={{ ...hint, color: "#ffd54f", opacity: 1 }}>{catalogAge(result.age)}</div>
         </PanelSectionRow>
       )}
-      {appid && profiles?.ok &&
-        (profiles.profiles.length ? (
-          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} nowWh={nowWh} hideGame />)
-        ) : (
-          <PanelSectionRow>
-            <div style={hint}>{t("No profiles for this game yet. Share yours!")}</div>
-          </PanelSectionRow>
-        ))}
-      {!appid && games?.ok &&
-        (games.games.length ? (
-          games.games.map((game) => (
-            <PanelSectionRow key={game.appid}>
-              <ButtonItem
-                layout="below"
-                description={t(game.count === 1 ? "1 profile" : "{count} profiles", { count: game.count })}
-                onClick={() => setPicked(game)}
-              >
-                {game.name}
+      {appid && profiles?.ok && (
+        <>
+          {ranked.length ? (
+            ranked
+              .slice(0, shown)
+              .map((entry) => (
+                <ShareRow
+                  key={entry.id}
+                  share={entry.share}
+                  device={device}
+                  nowWh={nowWh}
+                  votes={entry.votes}
+                  onOpen={() => showImport(entry.share, entry.issue)}
+                  hideGame
+                />
+              ))
+          ) : (
+            <PanelSectionRow>
+              <div style={hint}>{t("No profiles for this game yet. Share yours!")}</div>
+            </PanelSectionRow>
+          )}
+          {ranked.length > shown && (
+            <PanelSectionRow>
+              <ButtonItem layout="below" onClick={() => setShown(shown + CATALOG_PAGE)}>
+                {t("Show more ({count} left)", { count: ranked.length - shown })}
               </ButtonItem>
             </PanelSectionRow>
-          ))
-        ) : (
+          )}
+        </>
+      )}
+      {!appid && games?.ok && (
+        <>
           <PanelSectionRow>
-            <div style={hint}>{t("The catalog is empty for now.")}</div>
+            <TextField
+              label={t("Search games")}
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
           </PanelSectionRow>
-        ))}
+          {gameList.map(gameRow)}
+          {!gameList.length && (
+            <PanelSectionRow>
+              <div style={hint}>
+                {t(
+                  !games.games.length
+                    ? "The catalog is empty for now."
+                    : needle
+                      ? "No games match."
+                      : "None of your installed games has profiles yet. Search for others above.",
+                )}
+              </div>
+            </PanelSectionRow>
+          )}
+          {!needle && gameList.length > 0 && (
+            <PanelSectionRow>
+              <div style={hint}>{t("Your installed games with profiles. Search to see others.")}</div>
+            </PanelSectionRow>
+          )}
+        </>
+      )}
       <PanelSectionRow>
-        <ButtonItem layout="below" disabled={loading} onClick={load}>
+        <ButtonItem layout="below" disabled={loading} onClick={() => load(true)}>
           {t("Refresh catalog")}
         </ButtonItem>
       </PanelSectionRow>

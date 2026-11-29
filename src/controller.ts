@@ -79,6 +79,7 @@ const catalogCached = callable<[string], CatalogResult<{ games?: CatalogGame[]; 
   "catalog_cached",
 );
 const CATALOG_TIMEOUT_MS = 10000;
+const CATALOG_CACHE_MS = 5 * 60 * 1000;
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
@@ -1026,13 +1027,25 @@ class Controller {
     }
   }
 
-  async catalogGames(): Promise<CatalogResult<{ games: CatalogGame[] }>> {
-    const result = await this.catalog("index");
+  // GitHub's CDN caches these files for 5 minutes anyway: reuse an answer
+  // for that long unless the user asks to refresh.
+  private catalogCache = new Map<string, { at: number; result: Promise<any> }>();
+
+  private cachedCatalog(key: string, refresh: boolean) {
+    const hit = this.catalogCache.get(key);
+    if (!refresh && hit && Date.now() - hit.at < CATALOG_CACHE_MS) return hit.result;
+    const result = this.catalog(key);
+    this.catalogCache.set(key, { at: Date.now(), result });
+    return result;
+  }
+
+  async catalogGames(refresh = false): Promise<CatalogResult<{ games: CatalogGame[] }>> {
+    const result = await this.cachedCatalog("index", refresh);
     return result.ok ? { ...result, games: result.games || [] } : result;
   }
 
-  async catalogProfiles(appid: string): Promise<CatalogResult<{ profiles: CatalogEntry[] }>> {
-    const result = await this.catalog(appid);
+  async catalogProfiles(appid: string, refresh = false): Promise<CatalogResult<{ profiles: CatalogEntry[] }>> {
+    const result = await this.cachedCatalog(appid, refresh);
     return result.ok ? { ...result, profiles: result.profiles || [] } : result;
   }
 

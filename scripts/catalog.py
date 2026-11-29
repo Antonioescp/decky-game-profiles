@@ -8,6 +8,7 @@
     python3 scripts/catalog.py review --issue N [--account-days D] [--recent R] [--trusted]
                                                    automatic review; adds the profile when it passes
     python3 scripts/catalog.py remove --issue N    delete the profiles added from issue N
+    python3 scripts/catalog.py votes < lines        write votes.json from "<issue> <count>" lines
 
 `add` and `review` read an issue body (or any text holding a GP1. code).
 `review` prints {"ok", "problems", "path"} as JSON. Run `build` afterwards.
@@ -78,6 +79,10 @@ def main(argv):
         problems = catalog.review(item, str(CATALOG), args.account_days, args.recent, args.trusted)
         path = None if problems else os.path.relpath(catalog.add_submission(text, str(CATALOG), args.issue), ROOT)
         print(json.dumps({"ok": not problems, "problems": problems, "path": path}, ensure_ascii=False))
+        return 0
+    if command == "votes":
+        votes = catalog.write_votes(str(CATALOG), sys.stdin.read().splitlines())
+        print(f"{len(votes)} issues with votes")
         return 0
     if command == "remove":
         if args.issue is None:

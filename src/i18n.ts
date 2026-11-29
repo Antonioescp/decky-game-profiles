@@ -355,6 +355,18 @@ const ES: Record<string, string> = {
   "{count} profiles": "{count} perfiles",
   "The catalog is empty for now.": "El catálogo está vacío por ahora.",
   "Refresh catalog": "Actualizar catálogo",
+  "some for your device": "algunos para tu dispositivo",
+  "Show more ({count} left)": "Ver más (quedan {count})",
+  "Search games": "Buscar juegos",
+  "No games match.": "Ningún juego coincide.",
+  "None of your installed games has profiles yet. Search for others above.":
+    "Ninguno de tus juegos instalados tiene perfiles todavía. Busca otros arriba.",
+  "Your installed games with profiles. Search to see others.":
+    "Tus juegos instalados con perfiles. Busca para ver otros.",
+  "Vote 👍 on GitHub": "Votar 👍 en GitHub",
+  "{count} more in Shared profiles": "{count} más en Perfiles compartidos",
+  "1 community profile for this game": "1 perfil de la comunidad para este juego",
+  "{count} community profiles for this game": "{count} perfiles de la comunidad para este juego",
   "The community catalog needs a GitHub account; submissions are reviewed before they go live.":
     "Para el catálogo comunitario hace falta una cuenta de GitHub; se revisa antes de publicarse.",
   "To publish it to the catalog, share it with the game running.":

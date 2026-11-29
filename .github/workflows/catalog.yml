@@ -5,6 +5,8 @@
 # - Label catalog-approved: publish anyway (maintainer override).
 # - Label catalog-remove: take out the profiles added from that issue.
 # - Any change under catalog/profiles regenerates catalog/index.json and games/.
+# - Daily (and on manual runs) the 👍 reactions on approved submission issues
+#   are counted into catalog/votes.json, which ranks the catalog.
 # Issue text is untrusted: it only reaches scripts through env vars and stdin.
 name: Catalog
 
@@ -17,6 +19,8 @@ on:
   pull_request:
     paths: ["catalog/profiles/**"]
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * *"
 
 permissions:
   contents: write
@@ -176,13 +180,18 @@ jobs:
             --body "Removed from the catalog: $(tr '\n' ' ' < removed.txt)"
 
   build:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Count votes
+        if: github.event_name != 'push'
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?labels=catalog-approved&state=all&per_page=100" \
+            --jq '.[] | "\(.number) \(.reactions["+1"])"' | python3 scripts/catalog.py votes
       - run: python3 scripts/catalog.py build
       - name: Commit if anything changed
         run: |

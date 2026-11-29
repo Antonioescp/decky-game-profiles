@@ -61,7 +61,13 @@ The backend validates everything imported, with the same bounds as your own prof
 
 ### Community catalog
 
-The catalog lives in [`catalog/`](catalog/) as static files served from GitHub. The plugin lists the running game's profiles, those tested on your device first, and keeps a copy for offline use.
+The catalog lives in [`catalog/`](catalog/) as static files served from GitHub (cached up to 5 minutes), and the plugin keeps a copy for offline use.
+
+- **With a game running:** the status section shows its best community profile. *Shared profiles* lists the rest, 5 at a time.
+- **Ranking:** your device first, then the current mode, then votes, then the time measured.
+- **Without a game:** the plugin lists your installed games that have profiles. A search box covers the whole catalog.
+- **Size cap:** at most 20 profiles per game and device are published, the best ranked, so a popular game stays light.
+- **Votes:** the 👍 reactions on a submission's issue. The import preview has a button to vote, and the workflow counts them daily.
 
 *Publish to the catalog* opens a GitHub issue with the code filled in. The `Catalog` workflow (`scripts/catalog.py review`) publishes it automatically when all of these hold:
 

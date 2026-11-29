@@ -246,11 +246,17 @@ export interface CatalogGame {
   appid: string;
   name: string;
   count: number;
+  /** Device models with profiles for this game, most profiles first. */
+  devices: string[];
 }
 
 export interface CatalogEntry {
   id: string;
   share: SharedProfile;
+  /** 👍 reactions on the submission issue. */
+  votes: number;
+  /** Submission issue, to vote on; null for profiles added by PR. */
+  issue: number | null;
 }
 
 /** A catalog answer; `age` (seconds) is set when it came from the offline copy. */
