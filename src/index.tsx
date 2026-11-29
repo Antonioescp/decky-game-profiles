@@ -1759,18 +1759,21 @@ function ShareRow({
   device,
   nowWh,
   extra,
+  hideGame,
 }: {
   share: SharedProfile;
   device: DeviceInfo | null;
   nowWh?: number | null;
   extra?: string;
+  /** In a list of one game's profiles the game name would only repeat. */
+  hideGame?: boolean;
 }) {
   const same = Boolean(device && share.device && device.model === share.device.model);
   const watts = share.battery?.watts;
   const runtime = watts && share.battery?.fullWh ? (share.battery.fullWh / watts) * 3600 : null;
   const left = watts && nowWh ? (nowWh / watts) * 3600 : null;
   const description = [
-    share.game?.name,
+    !hideGame && share.game?.name,
     share.device && (same ? `${share.device.name} ✓` : share.device.name),
     watts && `${watts.toFixed(1)} W`,
     runtime !== null && t("{time} in total", { time: formatDuration(runtime) }),
@@ -1790,7 +1793,9 @@ function ShareRow({
 
 /** Opens a GitHub issue with the code filled in; a maintainer reviews it. */
 function CatalogPublishButton({ share, code, onDone }: { share: SharedProfile; code: string; onDone?: () => void }) {
-  const title = [share.game?.name, share.profile.name, share.device?.name].filter(Boolean).join(" · ");
+  // Game profiles are usually named after their game already: do not repeat it.
+  const game = share.game && !share.profile.name.includes(share.game.name) ? share.game.name : null;
+  const title = [game, share.profile.name, share.device?.name].filter(Boolean).join(" · ");
   return (
     <DialogButton
       style={{ flex: 1, minWidth: 140 }}
@@ -1880,7 +1885,7 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
       )}
       {appid && profiles?.ok &&
         (profiles.profiles.length ? (
-          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} nowWh={nowWh} />)
+          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} nowWh={nowWh} hideGame />)
         ) : (
           <PanelSectionRow>
             <div style={hint}>{t("No profiles for this game yet. Share yours!")}</div>
