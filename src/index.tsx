@@ -778,8 +778,8 @@ function Content() {
       <Status data={state.data} mode={mode} />
       <QuickSwitch data={state.data} mode={mode} />
       <GameAssignments data={state.data} mode={mode} />
-      <BatterySection data={state.data} />
       <ProfileEditor data={state.data} mode={mode} />
+      <BatterySection data={state.data} />
       <PanelSection title="Ajustes">
         <PanelSectionRow>
           <ToggleField
