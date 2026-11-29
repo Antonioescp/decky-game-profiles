@@ -172,6 +172,10 @@ function useSectionOpen(id: string, defaultOpen: boolean): [boolean, () => void]
 }
 
 /** Focusable header with a chevron; A / tap toggles. */
+// The header Field spans 16px past the panel content on each side (measured
+// in the QAM: field 48–348 vs content 64–332); inset to line up with it.
+const HEADER_INSET = 16;
+
 function CollapseHeader({
   title,
   open,
@@ -189,7 +193,8 @@ function CollapseHeader({
   return (
     <PanelSectionRow>
       <Field
-        label={<span style={text}>{title}</span>}
+        // Inset from the panel edge; the focus highlight still spans the row.
+        label={<span style={{ ...text, paddingLeft: HEADER_INSET }}>{title}</span>}
         focusable
         highlightOnFocus
         bottomSeparator="none"
@@ -197,7 +202,9 @@ function CollapseHeader({
         onActivate={onToggle}
         onClick={onToggle}
       >
-        <span style={{ display: "flex", opacity: 0.7 }}>{open ? <FaChevronDown /> : <FaChevronRight />}</span>
+        <span style={{ display: "flex", opacity: 0.7, paddingRight: HEADER_INSET }}>
+          {open ? <FaChevronDown /> : <FaChevronRight />}
+        </span>
       </Field>
     </PanelSectionRow>
   );
