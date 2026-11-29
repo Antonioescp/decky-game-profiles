@@ -101,6 +101,7 @@ class Controller {
     lastResult: "Cargando…",
     lastNotes: [],
     lsfgCheck: null,
+    editor: { open: false, profileId: null },
     busy: false,
     tdpLimits: { min: 4, max: 40 },
   };
@@ -116,6 +117,10 @@ class Controller {
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  setEditor(patch: Partial<ControllerState["editor"]>) {
+    this.set({ editor: { ...this.state.editor, ...patch } });
   }
 
   private set(patch: Partial<ControllerState>) {

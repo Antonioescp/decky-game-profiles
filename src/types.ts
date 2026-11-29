@@ -79,6 +79,17 @@ export interface ControllerState {
   busy: boolean;
   tdpLimits: TdpLimits;
   lsfgCheck: LsfgCheck | null;
+  editor: EditorState;
+}
+
+/**
+ * Profile editor UI state. Kept in the controller, not in the component:
+ * Decky unmounts the panel content while a dropdown menu is open, which
+ * would otherwise close the editor after every selection.
+ */
+export interface EditorState {
+  open: boolean;
+  profileId: string | null;
 }
 
 /**

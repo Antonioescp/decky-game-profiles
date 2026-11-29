@@ -258,8 +258,9 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
 
 function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
-  const [open, setOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const { open, profileId: editingId } = state.editor;
+  const setOpen = (value: boolean) => controller.setEditor({ open: value });
+  const setEditingId = (id: string | null) => controller.setEditor({ profileId: id });
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
   const profile =
