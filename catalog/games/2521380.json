@@ -1,0 +1,57 @@
+{
+  "appid": "2521380",
+  "format": 1,
+  "name": "Legacy of Kain™ Soul Reaver 1&2 Remastered",
+  "profiles": [
+    {
+      "id": "2521380/1-rog-ally-legacy-of-kaintm-soul-reaver-1-2-rem",
+      "share": {
+        "battery": {
+          "fullWh": 31.4,
+          "minutes": 128,
+          "watts": 8.32
+        },
+        "device": {
+          "firmware": [
+            7,
+            25
+          ],
+          "model": "ROG Ally RC71L_RC71L",
+          "name": "ROG Ally"
+        },
+        "format": 1,
+        "game": {
+          "appid": "2521380",
+          "name": "Legacy of Kain™ Soul Reaver 1&2 Remastered"
+        },
+        "notes": "",
+        "plugin": "0.24.1",
+        "profile": {
+          "fsr": {
+            "enabled": false,
+            "sharpness": 3
+          },
+          "lsfg": {
+            "enabled": false,
+            "flowScale": 0.8,
+            "fpsCap": 45,
+            "multiplier": 2,
+            "performanceMode": true
+          },
+          "modes": [
+            "battery",
+            "ac"
+          ],
+          "name": "Legacy of Kain™ Soul Reaver 1&2 Remastered · Battery",
+          "resolution": "1920x1080",
+          "sdtdp": {
+            "epp": "power",
+            "governor": "powersave",
+            "gpuMode": "BATTERY"
+          },
+          "tdp": 3
+        }
+      }
+    }
+  ]
+}

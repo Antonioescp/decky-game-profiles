@@ -1,4 +1,9 @@
 {
   "format": 1,
-  "games": {}
+  "games": {
+    "2521380": {
+      "count": 1,
+      "name": "Legacy of Kain™ Soul Reaver 1&2 Remastered"
+    }
+  }
 }
