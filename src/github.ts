@@ -67,8 +67,27 @@ export async function startDeviceFlow(): Promise<DeviceCode> {
   };
 }
 
+/** A user token and, when the app makes tokens expire, how to renew it. */
+export interface TokenBundle {
+  token: string;
+  refreshToken: string | null;
+  /** Milliseconds since the epoch; null when the token does not expire. */
+  expiresAt: number | null;
+  refreshExpiresAt: number | null;
+}
+
+function bundle(json: any): TokenBundle {
+  const now = Date.now();
+  return {
+    token: String(json.access_token),
+    refreshToken: typeof json.refresh_token === "string" ? json.refresh_token : null,
+    expiresAt: Number(json.expires_in) > 0 ? now + Number(json.expires_in) * 1000 : null,
+    refreshExpiresAt: Number(json.refresh_token_expires_in) > 0 ? now + Number(json.refresh_token_expires_in) * 1000 : null,
+  };
+}
+
 export type PollResult =
-  | { status: "ok"; token: string }
+  | { status: "ok"; tokens: TokenBundle }
   | { status: "pending" }
   | { status: "slow_down" }
   | { status: "failed"; error: string };
@@ -83,12 +102,22 @@ export async function pollDeviceFlow(deviceCode: string): Promise<PollResult> {
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
     }),
   });
-  if (json?.access_token) return { status: "ok", token: String(json.access_token) };
+  if (json?.access_token) return { status: "ok", tokens: bundle(json) };
   if (json?.error === "authorization_pending") return { status: "pending" };
   if (json?.error === "slow_down") return { status: "slow_down" };
   if (json?.error === "access_denied") return { status: "failed", error: "Sign-in was cancelled on GitHub." };
   if (json?.error === "expired_token") return { status: "failed", error: "The code expired. Try again." };
   return { status: "failed", error: json?.error_description || json?.error || "GitHub did not answer." };
+}
+
+/** A new token from the refresh token (GitHub Apps with expiring tokens); null if refused. */
+export async function refreshTokens(refreshToken: string): Promise<TokenBundle | null> {
+  const { json } = await request("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: form({ client_id: GITHUB_APP_CLIENT_ID, grant_type: "refresh_token", refresh_token: refreshToken }),
+  });
+  return json?.access_token ? bundle(json) : null;
 }
 
 const auth = (token: string) => ({ ...JSON_HEADERS, Authorization: `Bearer ${token}` });

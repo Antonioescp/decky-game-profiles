@@ -597,7 +597,13 @@ class GithubAuthTests(unittest.TestCase):
         github_auth.save("ghu_" + "a" * 36, "some-user", directory)
         path = os.path.join(directory, github_auth.FILE_NAME)
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        self.assertEqual(github_auth.load(directory), {"token": "ghu_" + "a" * 36, "login": "some-user"})
+        self.assertEqual(github_auth.load(directory)["login"], "some-user")
+        self.assertIsNone(github_auth.load(directory)["refreshToken"])
+        github_auth.save("ghu_" + "a" * 36, "some-user", directory, "ghr_" + "b" * 60, 1700000000000, True)
+        saved = github_auth.load(directory)
+        self.assertEqual(saved["refreshToken"], "ghr_" + "b" * 60)
+        self.assertEqual(saved["expiresAt"], 1700000000000)
+        self.assertIsNone(saved["refreshExpiresAt"])
         for token, login in (("short", "user"), ("ghu_" + "a" * 36, "bad login!"), ("x y" * 10, "user")):
             with self.assertRaises(ValueError):
                 github_auth.save(token, login, directory)

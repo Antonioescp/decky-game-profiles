@@ -168,12 +168,13 @@ class Plugin:
     # ---- GitHub sign-in (catalog publishing) ---------------------------
 
     async def get_github_auth(self):
-        """{"token", "login"} or None. Only this plugin's frontend can call it."""
+        """The saved sign-in (token, refresh token, expiry) or None."""
         return github_auth.load()
 
-    async def set_github_auth(self, token, login):
+    async def set_github_auth(self, token, login, refresh_token=None, expires_at=None, refresh_expires_at=None):
         try:
-            return {"ok": True, **github_auth.save(token, login)}
+            saved = github_auth.save(token, login, None, refresh_token, expires_at, refresh_expires_at)
+            return {"ok": True, **saved}
         except (ValueError, OSError) as error:
             decky.logger.warning(f"game-profiles: could not save the GitHub sign-in: {error}")
             return {"ok": False}

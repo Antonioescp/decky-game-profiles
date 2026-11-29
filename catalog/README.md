@@ -24,12 +24,13 @@ The plugin signs users in with GitHub's device flow through a GitHub App whose o
    - **Name:** for example *Decky Game Profiles Catalog*.
    - **Homepage URL:** this repository.
    - **Callback URL:** leave empty.
-   - **Expire user authorization tokens:** off. Refreshing a token needs the app's client secret, which a public plugin cannot hold.
+   - **Expire user authorization tokens:** on (the default). Tokens last hours, and the plugin renews them with the refresh token.
    - **Enable Device Flow:** on.
    - **Webhook:** uncheck *Active*.
    - **Repository permissions:** *Issues: Read and write*. Leave everything else at *No access*; *Metadata: Read* is added automatically.
    - **Where can this GitHub App be installed:** *Only on this account*.
 2. *Install App* → *Only select repositories* → this repository.
-3. Copy the app's **Client ID** (not a secret) into `GITHUB_APP_CLIENT_ID` in `src/github.ts` and release the plugin.
+3. Do not generate a client secret or a private key: the device flow does not use them.
+4. Copy the app's **Client ID** (not a secret) into `GITHUB_APP_CLIENT_ID` in `src/github.ts` and release the plugin.
 
 Each user's token can only read and create issues where the app is installed. Users can revoke it in *GitHub → Settings → Applications*, and *Disconnect GitHub* in the plugin deletes it from the device.

@@ -73,8 +73,21 @@ const listShareFilesBackend = callable<
   { dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> }
 >("list_share_files");
 const getDevice = callable<[], DeviceInfo>("get_device");
-const getGithubAuth = callable<[], { token: string; login: string } | null>("get_github_auth");
-const setGithubAuth = callable<[string, string], { ok: boolean }>("set_github_auth");
+interface SavedGithubAuth {
+  token: string;
+  login: string;
+  refreshToken: string | null;
+  expiresAt: number | null;
+  refreshExpiresAt: number | null;
+}
+const getGithubAuth = callable<[], SavedGithubAuth | null>("get_github_auth");
+const setGithubAuth = callable<[string, string, string | null, number | null, number | null], { ok: boolean }>(
+  "set_github_auth",
+);
+const saveGithubTokens = (tokens: github.TokenBundle, login: string) =>
+  setGithubAuth(tokens.token, login, tokens.refreshToken, tokens.expiresAt, tokens.refreshExpiresAt);
+// Renew a little before GitHub's expiry, not on the failed request.
+const TOKEN_MARGIN_MS = 60 * 1000;
 const clearGithubAuth = callable<[], boolean>("clear_github_auth");
 const catalogParse = callable<[string, string], CatalogResult<{ games?: CatalogGame[]; profiles?: CatalogEntry[] }>>(
   "catalog_parse",
@@ -1093,8 +1106,8 @@ class Controller {
         this.set({ github: { status: "off", error: t(result.error) } });
         return;
       }
-      const login = await github.getLogin(result.token).catch(() => null);
-      const saved = login ? await setGithubAuth(result.token, login).catch(() => ({ ok: false })) : { ok: false };
+      const login = await github.getLogin(result.tokens.token).catch(() => null);
+      const saved = login ? await saveGithubTokens(result.tokens, login).catch(() => ({ ok: false })) : { ok: false };
       this.set({
         github: saved.ok && login ? { status: "connected", login } : { status: "off", error: t("Could not save the sign-in.") },
       });
@@ -1114,23 +1127,42 @@ class Controller {
     this.set({ github: { status: "off" } });
   }
 
+  /**
+   * The saved token, renewed first when it is about to expire. Null when
+   * there is no sign-in or it can no longer be renewed (then signed out).
+   */
+  private async githubToken(): Promise<string | null> {
+    const saved = await getGithubAuth().catch(() => null);
+    if (!saved) return null;
+    if (!saved.expiresAt || Date.now() < saved.expiresAt - TOKEN_MARGIN_MS) return saved.token;
+    const usable = saved.refreshToken && (!saved.refreshExpiresAt || Date.now() < saved.refreshExpiresAt);
+    const renewed = usable ? await github.refreshTokens(saved.refreshToken!).catch(() => null) : null;
+    if (!renewed) {
+      await this.githubDisconnect();
+      this.set({ github: { status: "off", error: t("The GitHub sign-in expired: connect again.") } });
+      return null;
+    }
+    await saveGithubTokens(renewed, saved.login).catch(() => undefined);
+    return renewed.token;
+  }
+
   /** Create the catalog submission as the signed-in user. */
   async publishToCatalog(code: string, title: string, details: string): Promise<github.SubmitResult> {
-    const saved = await getGithubAuth().catch(() => null);
-    if (!saved) {
+    const token = await this.githubToken();
+    if (!token) {
       this.set({ github: { status: "off" } });
       return { ok: false, error: t("Connect GitHub in Settings first."), signedOut: true };
     }
     const result = await github
-      .createSubmission(saved.token, title, github.submissionBody(code, details))
+      .createSubmission(token, title, github.submissionBody(code, details))
       .catch((error) => ({ ok: false as const, error: String(error) }));
     if (!result.ok && "signedOut" in result && result.signedOut) await this.githubDisconnect();
     return result.ok ? result : { ...result, error: t(result.error) };
   }
 
   async submissionStatus(issue: number) {
-    const saved = await getGithubAuth().catch(() => null);
-    return github.submissionStatus(saved?.token ?? null, issue).catch(() => ({ state: "unknown" as const }));
+    const token = await this.githubToken().catch(() => null);
+    return github.submissionStatus(token, issue).catch(() => ({ state: "unknown" as const }));
   }
 
   /**
