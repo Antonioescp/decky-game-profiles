@@ -18,6 +18,7 @@ import type {
   ProfilesData,
   SdtdpSettings,
   TdpCapabilities,
+  TdpLimits,
   ViewMode,
 } from "./types";
 import { MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
@@ -27,7 +28,9 @@ import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./com
 const getData = callable<[], ProfilesData>("get_data");
 const saveData = callable<[ProfilesData], ProfilesData>("save_data");
 const getState = callable<[], ModeState>("get_state");
-const getTdpLimits = callable<[], { min: number; max: number; device?: string }>("get_tdp_limits");
+const getTdpLimits = callable<[], { min: number; max: number; device?: string; firmware?: TdpLimits["firmware"] }>(
+  "get_tdp_limits",
+);
 const applyFsrBackend = callable<[{ enabled: boolean; sharpness: number }], any>("apply_fsr");
 const writeTdpBackend = callable<[string, number, boolean], any>("write_tdp");
 
@@ -122,7 +125,7 @@ class Controller {
     chartSeconds: 3600,
     compat: [],
     busy: false,
-    tdpLimits: { min: 4, max: 40 },
+    tdpLimits: { min: 4, max: 40, firmware: null },
     tdpCaps: null,
   };
 
@@ -233,26 +236,30 @@ class Controller {
   private async refreshTdpLimits() {
     let min = 4;
     let max = 40;
+    let firmware: TdpLimits["firmware"] = null;
     try {
       const limits = await getTdpLimits();
       if (limits && Number.isFinite(limits.min) && Number.isFinite(limits.max) && limits.max >= limits.min) {
         min = Math.max(1, Math.round(limits.min));
         max = Math.round(limits.max);
       }
+      const range = (limits as any)?.firmware;
+      if (range && Number.isFinite(range.min) && Number.isFinite(range.max)) firmware = range;
     } catch (error) {
       this.log(`could not read device TDP limits: ${error}`, "warning");
     }
 
-    // Intel/Lenovo devices expose a tighter range from SimpleDeckyTDP.
+    // The slider uses the range set in SimpleDeckyTDP; the defaults above are
+    // only a fallback when it does not answer.
     const settings = await this.callOther(["tdp"], "get_settings");
     if (settings.ok && settings.result && typeof settings.result === "object") {
       const remoteMin = Number((settings.result as any).minTdp);
       const remoteMax = Number((settings.result as any).maxTdp);
-      if (Number.isFinite(remoteMin) && remoteMin > 0) min = Math.max(min, Math.round(remoteMin));
-      if (Number.isFinite(remoteMax) && remoteMax > 0) max = Math.min(max, Math.round(remoteMax));
+      if (Number.isFinite(remoteMin) && remoteMin > 0) min = Math.round(remoteMin);
+      if (Number.isFinite(remoteMax) && remoteMax > 0) max = Math.round(remoteMax);
     }
     if (max < min) max = min;
-    this.set({ tdpLimits: { min, max } });
+    this.set({ tdpLimits: { min, max, firmware } });
     await this.refreshTdpCaps(settings.ok ? (settings.result as any) : null);
   }
 
@@ -623,11 +630,9 @@ class Controller {
     sdtdp?: SdtdpSettings,
     guard = true,
   ): Promise<string> {
-    const { min, max } = this.state.tdpLimits;
-    const safeTdp = Math.min(max, Math.max(min, Math.round(tdp)));
-    const limited =
-      safeTdp > tdp ? ` (${t("mínimo {min}W", { min })})` : safeTdp < tdp ? ` (${t("límite {max}W", { max })})` : "";
-    const done = (extra = "") => `TDP ${safeTdp}W${limited}${extra}`;
+    // Sent as is: SimpleDeckyTDP fits it to what the device accepts.
+    const safeTdp = Math.round(tdp);
+    const done = (extra = "") => `TDP ${safeTdp}W${extra}`;
 
     // SimpleDeckyTDP re-applies the profile of its active game id every poll
     // (15 s by default), so the TDP must land in the key it polls: with its

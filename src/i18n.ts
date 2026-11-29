@@ -78,10 +78,8 @@ const EN: Record<string, string> = {
 
   // Apply notes and toasts
   "FSR sin cambios (perfil sin TDP)": "FSR unchanged (profile without TDP)",
-  "límite {max}W": "limit {max}W",
-  "mínimo {min}W": "minimum {min}W",
-  "Este perfil tiene {tdp} W, fuera del rango del dispositivo ({min}–{max} W): se aplica {applied} W.":
-    "This profile has {tdp} W, outside the device range ({min}–{max} W): {applied} W is applied.",
+  "{tdp} W está fuera del rango que acepta el firmware ({min}–{max} W): SimpleDeckyTDP aplicará el valor permitido más cercano.":
+    "{tdp} W is outside the range the firmware accepts ({min}–{max} W): SimpleDeckyTDP will apply the closest allowed value.",
   "SimpleDeckyTDP fuerza el máximo en AC": "SimpleDeckyTDP forces the maximum on AC",
   avanzado: "advanced",
   "SimpleDeckyTDP no responde": "SimpleDeckyTDP is not responding",
@@ -149,8 +147,7 @@ const EN: Record<string, string> = {
   "Global. Para hacerlo exclusivo de un juego, edítalo con ese juego abierto.":
     "Global. To make it exclusive to a game, edit it with that game running.",
   Rendimiento: "Performance",
-  "Rango del dispositivo: {min}–{max} W. Lo aplica SimpleDeckyTDP.":
-    "Device range: {min}–{max} W. Applied by SimpleDeckyTDP.",
+  "Rango configurado en SimpleDeckyTDP: {min}–{max} W.": "Range set in SimpleDeckyTDP: {min}–{max} W.",
   "Este perfil también ajusta GPU/CPU de SimpleDeckyTDP (se edita en modo experto).":
     "This profile also sets SimpleDeckyTDP GPU/CPU options (edited in expert mode).",
   Pantalla: "Display",

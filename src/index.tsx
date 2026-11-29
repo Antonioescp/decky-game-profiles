@@ -747,6 +747,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   // The game a scope change can point at: the profile's own, or the running one.
   const scopeGame = profile.gameId || runningGame;
   const lastGlobal = isGlobal(profile) && data.profiles.filter(isGlobal).length <= 1;
+  const firmware = state.tdpLimits.firmware;
 
   const toggleMode = (target: Mode, enabled: boolean) => {
     const modes = enabled ? [...new Set([...profile.modes, target])] : profile.modes.filter((m) => m !== target);
@@ -832,7 +833,10 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         <PanelSectionRow>
           <SliderField
             label="TDP"
-            description={t("Rango del dispositivo: {min}–{max} W. Lo aplica SimpleDeckyTDP.", { ...state.tdpLimits })}
+            description={t("Rango configurado en SimpleDeckyTDP: {min}–{max} W.", {
+              min: state.tdpLimits.min,
+              max: state.tdpLimits.max,
+            })}
             min={state.tdpLimits.min}
             max={state.tdpLimits.max}
             step={1}
@@ -845,13 +849,12 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             }}
           />
         </PanelSectionRow>
-        {(profile.tdp < state.tdpLimits.min || profile.tdp > state.tdpLimits.max) && (
+        {firmware && (profile.tdp < firmware.min || profile.tdp > firmware.max) && (
           <Banner tone="warn" icon={<FaExclamationTriangle />}>
-            {t("Este perfil tiene {tdp} W, fuera del rango del dispositivo ({min}–{max} W): se aplica {applied} W.", {
-              tdp: profile.tdp,
-              ...state.tdpLimits,
-              applied: Math.min(state.tdpLimits.max, Math.max(state.tdpLimits.min, profile.tdp)),
-            })}
+            {t(
+              "{tdp} W está fuera del rango que acepta el firmware ({min}–{max} W): SimpleDeckyTDP aplicará el valor permitido más cercano.",
+              { tdp: tdpDraft ?? profile.tdp, ...firmware },
+            )}
           </Banner>
         )}
         {expert ? (

@@ -239,9 +239,10 @@ class TdpLimitsTest(unittest.TestCase):
         self.assertEqual(result["max"], 40)
         self.assertEqual(result["min"], 4)
 
-    def test_firmware_range_wins(self):
+    def test_firmware_range_is_reported(self):
+        # Reported apart: the slider range is not narrowed.
         result = limits.tdp_limits("RC71L", firmware=(7, 30))
-        self.assertEqual((result["min"], result["max"], result["firmware"]), (7, 30, True))
+        self.assertEqual((result["min"], result["max"], result["firmware"]), (4, 40, {"min": 7, "max": 30}))
         with tempfile.TemporaryDirectory() as directory:
             attribute = Path(directory) / "asus-armoury" / "attributes" / "ppt_pl1_spl"
             attribute.mkdir(parents=True)

@@ -162,7 +162,8 @@ def normalize_profile(raw):
     if resolution not in RESOLUTIONS:
         resolution = "Native"
 
-    tdp = _clamp(raw.get("tdp", 15), 4, 65, 15)
+    # Only a sanity bound: device limits are SimpleDeckyTDP's business.
+    tdp = _clamp(raw.get("tdp", 15), 1, 65, 15)
     sharpness = int(_clamp(fsr.get("sharpness", 2), 0, 5, 2))
     multiplier = int(_clamp(lsfg.get("multiplier", 2), 2, 4, 2))
     flow_scale = round(_clamp(lsfg.get("flowScale", 0.8), 0.25, 1.0, 0.8), 2)

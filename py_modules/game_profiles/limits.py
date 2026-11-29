@@ -5,9 +5,9 @@ handhelds. Mirroring that here avoids writing unsafe values (e.g. 65 W on a
 Steam Deck) while still letting SimpleDeckyTDP report a tighter range for
 Intel/Lenovo devices.
 
-Where the firmware publishes its own range (asus-armoury on ROG Ally and
-other ASUS handhelds), that range wins: values outside it are clamped by the
-firmware anyway, e.g. the Ally does not go below 7 W sustained.
+The firmware's own range (asus-armoury on ROG Ally and other ASUS handhelds)
+is reported separately, only to warn about profiles outside it: clamping is
+left to SimpleDeckyTDP, e.g. on the Ally it raises anything below 7 W.
 """
 
 import glob
@@ -58,14 +58,16 @@ def device_name():
 def tdp_limits(name=None, firmware=None):
     """Return {'min', 'max', 'device', 'firmware'} for the current handheld.
 
-    `firmware` is the (min, max) firmware range; read from sysfs when None.
+    min/max are the fallback slider range when SimpleDeckyTDP reports none;
+    `firmware` is {'min', 'max'} accepted by the firmware, or None. Pass
+    `firmware` (a (min, max) tuple or False) to skip reading sysfs.
     """
     name = device_name() if name is None else name
     high = STEAM_DECK_MAX_TDP if any(deck in name for deck in STEAM_DECK_NAMES) else DEFAULT_MAX_TDP
-    low = DEFAULT_MIN_TDP
     firmware = firmware_limits() if firmware is None else firmware
-    if firmware:
-        low, high = max(low, firmware[0]), min(high, firmware[1])
-        if low > high:
-            low, high = firmware
-    return {"min": low, "max": high, "device": name, "firmware": bool(firmware)}
+    return {
+        "min": DEFAULT_MIN_TDP,
+        "max": high,
+        "device": name,
+        "firmware": {"min": firmware[0], "max": firmware[1]} if firmware else None,
+    }

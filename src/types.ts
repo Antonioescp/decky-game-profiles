@@ -118,6 +118,8 @@ export interface ApplyResult {
 export interface TdpLimits {
   min: number;
   max: number;
+  /** What the firmware accepts (e.g. asus-armoury); only used to warn. */
+  firmware: { min: number; max: number } | null;
 }
 
 export interface ControllerState {
