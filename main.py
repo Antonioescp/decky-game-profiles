@@ -18,7 +18,7 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import battery, catalog, detect, fsr, limits, share, store
+from game_profiles import battery, catalog, detect, fsr, github_auth, limits, share, store
 
 
 class Plugin:
@@ -164,6 +164,22 @@ class Plugin:
             return {**self._catalog_result(str(key), text), "age": catalog.age_seconds(mtime)}
         except catalog.CatalogError as error:
             return {"ok": False, "error": str(error)}
+
+    # ---- GitHub sign-in (catalog publishing) ---------------------------
+
+    async def get_github_auth(self):
+        """{"token", "login"} or None. Only this plugin's frontend can call it."""
+        return github_auth.load()
+
+    async def set_github_auth(self, token, login):
+        try:
+            return {"ok": True, **github_auth.save(token, login)}
+        except (ValueError, OSError) as error:
+            decky.logger.warning(f"game-profiles: could not save the GitHub sign-in: {error}")
+            return {"ok": False}
+
+    async def clear_github_auth(self):
+        return github_auth.clear()
 
     async def get_device(self):
         return share.current_device()

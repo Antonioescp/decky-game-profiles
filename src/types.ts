@@ -139,7 +139,14 @@ export interface ControllerState {
   chartSeconds: number;
   /** Last compatibility check of Decky Loader and the integrated plugins. */
   compat: CompatResult[];
+  github: GithubState;
 }
+
+/** GitHub sign-in for publishing to the catalog; the token stays in the backend. */
+export type GithubState =
+  | { status: "off"; error?: string }
+  | { status: "pending"; userCode: string; uri: string; expiresAt: number }
+  | { status: "connected"; login: string };
 
 /**
  * Profile editor UI state. Kept in the controller, not in the component:

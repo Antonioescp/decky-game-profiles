@@ -69,7 +69,12 @@ The catalog lives in [`catalog/`](catalog/) as static files served from GitHub (
 - **Size cap:** at most 20 profiles per game and device are published, the best ranked, so a popular game stays light.
 - **Votes:** the 👍 reactions on a submission's issue. The import preview has a button to vote, and the workflow counts them daily.
 
-*Publish to the catalog* opens a GitHub issue with the code filled in. The `Catalog` workflow (`scripts/catalog.py review`) publishes it automatically when all of these hold:
+*Publish to the catalog* submits the profile as a GitHub issue, in one of two ways:
+
+- **From the device:** after signing in once in *Settings → GitHub*. You enter a short code at github.com/login/device on your phone. The sign-in can only create issues in this repository; see [`catalog/README.md`](catalog/README.md).
+- **From the browser:** the plugin opens the form with the code filled in.
+
+Either way, the `Catalog` workflow (`scripts/catalog.py review`) publishes it automatically when all of these hold:
 
 - it names its game and device;
 - it has at least 10 minutes measured on battery;

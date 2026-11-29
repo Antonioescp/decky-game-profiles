@@ -364,6 +364,35 @@ const ES: Record<string, string> = {
   "Your installed games with profiles. Search to see others.":
     "Tus juegos instalados con perfiles. Busca para ver otros.",
   "Vote 👍 on GitHub": "Votar 👍 en GitHub",
+  "Publishing…": "Publicando…",
+  "Published in the catalog (#{issue}). It shows up within 5 minutes.":
+    "Publicado en el catálogo (#{issue}). Aparecerá en menos de 5 minutos.",
+  "Submitted (#{issue}), but it needs a maintainer's review:":
+    "Enviado (#{issue}), pero necesita la revisión de un mantenedor:",
+  "Submitted (#{issue}). Waiting for the automatic review…": "Enviado (#{issue}). Esperando la revisión automática…",
+  "Publishing as @{login}; submissions are reviewed automatically.":
+    "Publicas como @{login}; los envíos se revisan automáticamente.",
+  "Connect GitHub in Settings to publish from here, or publish through the browser.":
+    "Conecta GitHub en Ajustes para publicar desde aquí, o publica desde el navegador.",
+  "Signed in as @{login}. Profiles are published to the community catalog under this account.":
+    "Conectado como @{login}. Los perfiles se publican en el catálogo comunitario con esta cuenta.",
+  "Disconnect GitHub": "Desconectar GitHub",
+  "On your phone or PC, open": "En tu móvil o PC, abre",
+  "and enter this code:": "e introduce este código:",
+  "Waiting for GitHub…": "Esperando a GitHub…",
+  "Open it on this device": "Abrirlo en este dispositivo",
+  "To publish profiles to the community catalog from here. The sign-in can only create issues in the catalog's repository.":
+    "Para publicar perfiles en el catálogo comunitario desde aquí. La sesión solo puede crear issues en el repositorio del catálogo.",
+  "Connect GitHub": "Conectar GitHub",
+  "Could not reach GitHub: {error}": "No se pudo conectar con GitHub: {error}",
+  "Could not save the sign-in.": "No se pudo guardar la sesión.",
+  "The code expired. Try again.": "El código caducó. Inténtalo de nuevo.",
+  "Sign-in was cancelled on GitHub.": "Se canceló el inicio de sesión en GitHub.",
+  "GitHub did not answer.": "GitHub no respondió.",
+  "Connect GitHub in Settings first.": "Primero conecta GitHub en Ajustes.",
+  "The GitHub sign-in expired: connect again.": "La sesión de GitHub caducó: vuelve a conectar.",
+  "GitHub refused the submission: the app may not be installed on the catalog.":
+    "GitHub rechazó el envío: puede que la app no esté instalada en el catálogo.",
   "{count} more in Shared profiles": "{count} más en Perfiles compartidos",
   "1 community profile for this game": "1 perfil de la comunidad para este juego",
   "{count} community profiles for this game": "{count} perfiles de la comunidad para este juego",

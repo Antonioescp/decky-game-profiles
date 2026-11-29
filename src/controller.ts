@@ -31,6 +31,7 @@ import { MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
 import { DEFAULT_PROFILE_NAMES, setLanguage, systemLanguage, t, type Language } from "./i18n";
 import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
 import { catalogUrl } from "./catalog";
+import * as github from "./github";
 
 const getData = callable<[], ProfilesData>("get_data");
 const saveData = callable<[ProfilesData], ProfilesData>("save_data");
@@ -72,6 +73,9 @@ const listShareFilesBackend = callable<
   { dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> }
 >("list_share_files");
 const getDevice = callable<[], DeviceInfo>("get_device");
+const getGithubAuth = callable<[], { token: string; login: string } | null>("get_github_auth");
+const setGithubAuth = callable<[string, string], { ok: boolean }>("set_github_auth");
+const clearGithubAuth = callable<[], boolean>("clear_github_auth");
 const catalogParse = callable<[string, string], CatalogResult<{ games?: CatalogGame[]; profiles?: CatalogEntry[] }>>(
   "catalog_parse",
 );
@@ -155,6 +159,7 @@ class Controller {
     busy: false,
     tdpLimits: { min: 4, max: 40, firmware: null },
     tdpCaps: null,
+    github: { status: "off" },
   };
 
   private listeners = new Set<() => void>();
@@ -209,6 +214,11 @@ class Controller {
     }
 
     try {
+      if (github.githubConfigured()) {
+        getGithubAuth()
+          .then((saved) => saved && this.set({ github: { status: "connected", login: saved.login } }))
+          .catch(() => undefined);
+      }
       const [data, mode] = await Promise.all([getData(), getState()]);
       this.set({ data, mode, gameId: this.currentGameId(), gameName: this.currentGameName() });
       // First run: follow Steam's language, then it is a normal setting.
@@ -1047,6 +1057,80 @@ class Controller {
   async catalogProfiles(appid: string, refresh = false): Promise<CatalogResult<{ profiles: CatalogEntry[] }>> {
     const result = await this.cachedCatalog(appid, refresh);
     return result.ok ? { ...result, profiles: result.profiles || [] } : result;
+  }
+
+  // ---- GitHub sign-in and catalog publishing ----------------------------
+
+  private githubFlow = 0;
+
+  /** Start GitHub's device flow; the UI shows the code until it completes. */
+  async githubConnect() {
+    const flow = ++this.githubFlow;
+    let code: github.DeviceCode;
+    try {
+      code = await github.startDeviceFlow();
+    } catch (error) {
+      this.set({ github: { status: "off", error: t("Could not reach GitHub: {error}", { error: String(error) }) } });
+      return;
+    }
+    this.set({ github: { status: "pending", userCode: code.userCode, uri: code.uri, expiresAt: code.expiresAt } });
+    let interval = code.interval;
+    while (flow === this.githubFlow && Date.now() < code.expiresAt) {
+      await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+      if (flow !== this.githubFlow) return;
+      let result: github.PollResult;
+      try {
+        result = await github.pollDeviceFlow(code.deviceCode);
+      } catch {
+        continue; // a network blip: keep polling until the code expires
+      }
+      if (result.status === "pending") continue;
+      if (result.status === "slow_down") {
+        interval += 5;
+        continue;
+      }
+      if (result.status === "failed") {
+        this.set({ github: { status: "off", error: t(result.error) } });
+        return;
+      }
+      const login = await github.getLogin(result.token).catch(() => null);
+      const saved = login ? await setGithubAuth(result.token, login).catch(() => ({ ok: false })) : { ok: false };
+      this.set({
+        github: saved.ok && login ? { status: "connected", login } : { status: "off", error: t("Could not save the sign-in.") },
+      });
+      return;
+    }
+    if (flow === this.githubFlow) this.set({ github: { status: "off", error: t("The code expired. Try again.") } });
+  }
+
+  githubCancel() {
+    this.githubFlow++;
+    this.set({ github: { status: "off" } });
+  }
+
+  async githubDisconnect() {
+    this.githubFlow++;
+    await clearGithubAuth().catch(() => undefined);
+    this.set({ github: { status: "off" } });
+  }
+
+  /** Create the catalog submission as the signed-in user. */
+  async publishToCatalog(code: string, title: string, details: string): Promise<github.SubmitResult> {
+    const saved = await getGithubAuth().catch(() => null);
+    if (!saved) {
+      this.set({ github: { status: "off" } });
+      return { ok: false, error: t("Connect GitHub in Settings first."), signedOut: true };
+    }
+    const result = await github
+      .createSubmission(saved.token, title, github.submissionBody(code, details))
+      .catch((error) => ({ ok: false as const, error: String(error) }));
+    if (!result.ok && "signedOut" in result && result.signedOut) await this.githubDisconnect();
+    return result.ok ? result : { ...result, error: t(result.error) };
+  }
+
+  async submissionStatus(issue: number) {
+    const saved = await getGithubAuth().catch(() => null);
+    return github.submissionStatus(saved?.token ?? null, issue).catch(() => ({ state: "unknown" as const }));
   }
 
   /**

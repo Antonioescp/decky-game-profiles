@@ -586,3 +586,23 @@ class CatalogScaleTests(unittest.TestCase):
         ]}
         entries = catalog.parse_game(json.dumps(document), "1")
         self.assertEqual([(e["issue"], e["votes"]) for e in entries], [(12, 0), (None, 0)])
+
+
+class GithubAuthTests(unittest.TestCase):
+    def test_token_is_stored_owner_only_and_validated(self):
+        from game_profiles import github_auth
+
+        directory = tempfile.mkdtemp(prefix="gp-gh-")
+        self.assertIsNone(github_auth.load(directory))
+        github_auth.save("ghu_" + "a" * 36, "some-user", directory)
+        path = os.path.join(directory, github_auth.FILE_NAME)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertEqual(github_auth.load(directory), {"token": "ghu_" + "a" * 36, "login": "some-user"})
+        for token, login in (("short", "user"), ("ghu_" + "a" * 36, "bad login!"), ("x y" * 10, "user")):
+            with self.assertRaises(ValueError):
+                github_auth.save(token, login, directory)
+        Path(path).write_text('{"token": "../../etc", "login": "u"}', encoding="utf-8")
+        self.assertIsNone(github_auth.load(directory))
+        github_auth.clear(directory)
+        github_auth.clear(directory)
+        self.assertFalse(os.path.exists(path))

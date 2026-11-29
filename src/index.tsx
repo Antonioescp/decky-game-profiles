@@ -34,6 +34,7 @@ import {
 import { BatteryChart } from "./BatteryChart";
 import type { CompatResult } from "./compat";
 import { issueUrl, submissionUrl } from "./catalog";
+import { githubConfigured } from "./github";
 import { controller } from "./controller";
 import { LANGUAGES, t, type Language } from "./i18n";
 import {
@@ -1640,11 +1641,13 @@ async function copyText(text: string) {
 }
 
 function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?: () => void }) {
+  const state = useController();
   const device = useDevice();
   const [notes, setNotes] = useState("");
   const [result, setResult] = useState<{ share: SharedProfile; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [submission, setSubmission] = useState<{ issue: number } | { error: string } | null>(null);
 
   const build = (text: string) =>
     controller.exportProfile(profileId, text).then((answer) => {
@@ -1685,9 +1688,13 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
           <TextField label={t("Code")} value={result.code} onChange={() => undefined} />
           <div style={{ ...hint, margin: "4px 0 8px" }}>
             {t("Whoever gets it can paste it in Shared profiles. It contains no personal data.")}{" "}
-            {result.share.game
-              ? t("The community catalog needs a GitHub account; submissions are reviewed before they go live.")
-              : t("To publish it to the catalog, share it with the game running.")}
+            {!result.share.game
+              ? t("To publish it to the catalog, share it with the game running.")
+              : state.github.status === "connected"
+                ? t("Publishing as @{login}; submissions are reviewed automatically.", { login: state.github.login })
+                : githubConfigured()
+                  ? t("Connect GitHub in Settings to publish from here, or publish through the browser.")
+                  : t("The community catalog needs a GitHub account; submissions are reviewed before they go live.")}
           </div>
           {savedPath && (
             <div style={{ ...hint, color: "#8fdc7a", opacity: 1, marginBottom: 8 }}>
@@ -1701,8 +1708,17 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
             <DialogButton style={{ flex: 1, minWidth: 140 }} onClick={save}>
               {t("Save file")}
             </DialogButton>
-            <CatalogPublishButton share={result.share} code={result.code} onDone={closeModal} />
+            <CatalogPublishButton
+              share={result.share}
+              code={result.code}
+              onDone={closeModal}
+              onSubmitted={setSubmission}
+            />
           </Focusable>
+          {submission && "issue" in submission && <SubmissionStatus issue={submission.issue} />}
+          {submission && "error" in submission && (
+            <div style={{ ...hint, opacity: 1, color: "#ff6b6b", marginTop: 8 }}>{submission.error}</div>
+          )}
         </>
       ) : (
         !error && <div style={hint}>{t("Preparing…")}</div>
@@ -1870,21 +1886,88 @@ function ShareRow({
 }
 
 /** Opens a GitHub issue with the code filled in; a maintainer reviews it. */
-function CatalogPublishButton({ share, code, onDone }: { share: SharedProfile; code: string; onDone?: () => void }) {
+function submissionTitle(share: SharedProfile) {
   // Game profiles are usually named after their game already: do not repeat it.
   const game = share.game && !share.profile.name.includes(share.game.name) ? share.game.name : null;
-  const title = [game, share.profile.name, share.device?.name].filter(Boolean).join(" · ");
+  return [game, share.profile.name, share.device?.name].filter(Boolean).join(" · ");
+}
+
+/**
+ * Signed in to GitHub: submits from here. Otherwise opens the web form with
+ * the code filled in (needs a GitHub account in the browser).
+ */
+function CatalogPublishButton({
+  share,
+  code,
+  onDone,
+  onSubmitted,
+}: {
+  share: SharedProfile;
+  code: string;
+  onDone?: () => void;
+  onSubmitted: (result: { issue: number } | { error: string }) => void;
+}) {
+  const state = useController();
+  const [busy, setBusy] = useState(false);
+  const connected = state.github.status === "connected";
   return (
     <DialogButton
       style={{ flex: 1, minWidth: 140 }}
-      disabled={!share.game}
-      onClick={() => {
-        Navigation.NavigateToExternalWeb(submissionUrl(code, title, share.notes));
-        onDone?.();
+      disabled={!share.game || busy}
+      onClick={async () => {
+        if (!connected) {
+          Navigation.NavigateToExternalWeb(submissionUrl(code, submissionTitle(share), share.notes));
+          onDone?.();
+          return;
+        }
+        setBusy(true);
+        const result = await controller.publishToCatalog(code, `[profile] ${submissionTitle(share)}`, share.notes);
+        setBusy(false);
+        onSubmitted(result.ok ? { issue: result.number } : { error: result.error });
       }}
     >
-      {t("Publish to the catalog")}
+      {busy ? t("Publishing…") : t("Publish to the catalog")}
     </DialogButton>
+  );
+}
+
+const SUBMISSION_POLL_MS = 10000;
+const SUBMISSION_POLL_LIMIT_MS = 3 * 60 * 1000;
+
+/** Follows a submission until the workflow has reviewed it. */
+function SubmissionStatus({ issue }: { issue: number }) {
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof controller.submissionStatus>>>({ state: "reviewing" });
+  useEffect(() => {
+    let alive = true;
+    const started = Date.now();
+    const poll = async () => {
+      const next = await controller.submissionStatus(issue);
+      if (!alive) return;
+      if (next.state !== "unknown") setStatus(next);
+      const done = next.state === "published" || next.state === "needs_review";
+      if (!done && Date.now() - started < SUBMISSION_POLL_LIMIT_MS) setTimeout(poll, SUBMISSION_POLL_MS);
+    };
+    setTimeout(poll, SUBMISSION_POLL_MS);
+    return () => {
+      alive = false;
+    };
+  }, [issue]);
+
+  const color = status.state === "published" ? "#8fdc7a" : status.state === "needs_review" ? "#ffd54f" : undefined;
+  return (
+    <div style={{ ...hint, opacity: 1, color, marginTop: 8 }}>
+      {status.state === "published" && t("Published in the catalog (#{issue}). It shows up within 5 minutes.", { issue })}
+      {status.state === "needs_review" && (
+        <>
+          <div>{t("Submitted (#{issue}), but it needs a maintainer's review:", { issue })}</div>
+          {status.problems.map((problem) => (
+            <div key={problem}>• {problem}</div>
+          ))}
+        </>
+      )}
+      {(status.state === "reviewing" || status.state === "unknown") &&
+        t("Submitted (#{issue}). Waiting for the automatic review…", { issue })}
+    </div>
   );
 }
 
@@ -2174,6 +2257,73 @@ function SharedSection() {
   );
 }
 
+/** Sign in to GitHub once, to publish profiles to the catalog from the device. */
+function GithubSettings() {
+  const state = useController();
+  if (!githubConfigured()) return null;
+  const auth = state.github;
+  return (
+    <Group id="settings.github" title="GitHub" defaultOpen={false}>
+      {auth.status === "connected" && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            description={t("Signed in as @{login}. Profiles are published to the community catalog under this account.", {
+              login: auth.login,
+            })}
+            onClick={() => controller.githubDisconnect()}
+          >
+            {t("Disconnect GitHub")}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {auth.status === "pending" && (
+        <>
+          <PanelSectionRow>
+            <div style={{ textAlign: "center", padding: "6px 0" }}>
+              <div style={hint}>{t("On your phone or PC, open")}</div>
+              <div style={{ fontWeight: 600 }}>{auth.uri.replace(/^https:\/\//, "")}</div>
+              <div style={{ ...hint, marginTop: 6 }}>{t("and enter this code:")}</div>
+              <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: 3, margin: "4px 0" }}>{auth.userCode}</div>
+              <div style={hint}>{t("Waiting for GitHub…")}</div>
+            </div>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => Navigation.NavigateToExternalWeb(auth.uri)}>
+              {t("Open it on this device")}
+            </ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => controller.githubCancel()}>
+              {t("Cancel")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
+      {auth.status === "off" && (
+        <>
+          {auth.error && (
+            <PanelSectionRow>
+              <div style={{ ...hint, color: "#ff6b6b", opacity: 1 }}>{auth.error}</div>
+            </PanelSectionRow>
+          )}
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              description={t(
+                "To publish profiles to the community catalog from here. The sign-in can only create issues in the catalog's repository.",
+              )}
+              onClick={() => controller.githubConnect()}
+            >
+              {t("Connect GitHub")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
+    </Group>
+  );
+}
+
 function Content() {
   const state = useController();
   if (!state.data || !state.mode) {
@@ -2228,6 +2378,7 @@ function Content() {
             onChange={(enabled) => controller.setBatteryLog(enabled)}
           />
         </PanelSectionRow>
+        <GithubSettings />
         <CompatSection />
       </Section>
     </>
