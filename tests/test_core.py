@@ -527,3 +527,49 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(text, "{}")
         with self.assertRaises(catalog.CatalogError):
             catalog.write_cache(directory, "../evil", "x")
+
+
+class ReviewTests(unittest.TestCase):
+    def item(self, **changes):
+        raw = {
+            "format": 1,
+            "profile": {**ShareTests.PROFILE, "tdp": 12},
+            "game": {"appid": "1245620", "name": "ELDEN RING"},
+            "device": {"model": "RC71L_RC71L"},
+            "battery": {"watts": 14, "minutes": 30, "fullWh": 40},
+            "notes": "Gráficos en medio, 40 FPS estables",
+        }
+        raw.update(changes)
+        return share.normalize_share(raw)
+
+    def test_good_submission_passes_and_is_found_again(self):
+        root = tempfile.mkdtemp(prefix="gp-review-")
+        self.assertEqual(catalog.review(self.item(), root, account_days=400, recent=1), [])
+        path = catalog.add_submission(share.encode(self.item()), root, issue=12)
+        self.assertTrue(os.path.basename(path).startswith("12-"))
+        # The same settings again are a duplicate, whatever the name.
+        renamed = self.item(profile={**ShareTests.PROFILE, "tdp": 12, "name": "Otro nombre"})
+        self.assertEqual(len(catalog.review(renamed, root)), 1)
+        self.assertEqual(catalog.remove_submission(root, 12), [path])
+        self.assertEqual(catalog.review(renamed, root), [])
+
+    def test_quality_checks(self):
+        root = tempfile.mkdtemp()
+        self.assertEqual(len(catalog.review(self.item(battery=None), root)), 1)
+        self.assertEqual(len(catalog.review(self.item(battery={"watts": 14, "minutes": 5}), root)), 1)
+        # 12 W TDP cannot explain 40 W of system draw, nor 1 W.
+        self.assertEqual(len(catalog.review(self.item(battery={"watts": 40, "minutes": 30}), root)), 1)
+        self.assertEqual(len(catalog.review(self.item(battery={"watts": 1, "minutes": 30}), root)), 1)
+        self.assertEqual(len(catalog.review(self.item(device=None), root)), 1)
+        self.assertEqual(len(catalog.review(self.item(game=None), root)), 1)
+
+    def test_text_allows_anything_but_links(self):
+        root = tempfile.mkdtemp()
+        self.assertEqual(catalog.review(self.item(notes="FSR 2.0, v1.2, 1080p, carajo"), root), [])
+        for notes in ("compra en https://x.y", "www.spam.example", "visita spam.com", "escribe a a@b.cd"):
+            self.assertEqual(len(catalog.review(self.item(notes=notes), root)), 1, notes)
+
+    def test_account_checks_skip_trusted_authors(self):
+        root = tempfile.mkdtemp()
+        self.assertEqual(len(catalog.review(self.item(), root, account_days=2, recent=9)), 2)
+        self.assertEqual(catalog.review(self.item(), root, account_days=2, recent=9, trusted=True), [])

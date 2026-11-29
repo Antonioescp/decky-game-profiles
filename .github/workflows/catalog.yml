@@ -1,10 +1,16 @@
-# Community catalog: an approved issue becomes a file under catalog/profiles,
-# and any change there regenerates catalog/index.json and catalog/games/.
+# Community catalog.
+# - A submission issue is reviewed automatically (scripts/catalog.py review):
+#   if it passes, the profile is published and the issue closed; if not, the
+#   problems are posted and it waits for a maintainer (label catalog-needs-review).
+# - Label catalog-approved: publish anyway (maintainer override).
+# - Label catalog-remove: take out the profiles added from that issue.
+# - Any change under catalog/profiles regenerates catalog/index.json and games/.
+# Issue text is untrusted: it only reaches scripts through env vars and stdin.
 name: Catalog
 
 on:
   issues:
-    types: [labeled]
+    types: [opened, edited, labeled]
   push:
     branches: [main]
     paths: ["catalog/profiles/**", "py_modules/game_profiles/share.py", "py_modules/game_profiles/catalog.py"]
@@ -19,6 +25,10 @@ concurrency:
   group: catalog
   cancel-in-progress: false
 
+env:
+  ISSUE: ${{ github.event.issue.number }}
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
   check:
     if: github.event_name == 'pull_request'
@@ -32,9 +42,73 @@ jobs:
           python-version: "3.11"
       - run: python3 scripts/catalog.py check
 
+  review:
+    if: >-
+      github.event_name == 'issues' &&
+      (github.event.action == 'opened' || github.event.action == 'edited') &&
+      github.event.issue.state == 'open' &&
+      contains(github.event.issue.labels.*.name, 'catalog-submission') &&
+      !contains(github.event.issue.labels.*.name, 'catalog-approved')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Review
+        id: review
+        env:
+          BODY: ${{ github.event.issue.body }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          ASSOCIATION: ${{ github.event.issue.author_association }}
+        run: |
+          created=$(gh api "users/$AUTHOR" --jq .created_at)
+          account_days=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 86400 ))
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh issue list --repo "$GITHUB_REPOSITORY" --author "$AUTHOR" --label catalog-submission \
+            --state all --search "created:>=$since" --json number --jq length)
+          approved=$(gh issue list --repo "$GITHUB_REPOSITORY" --author "$AUTHOR" --label catalog-approved \
+            --state closed --json number --jq length)
+          trusted=""
+          case "$ASSOCIATION" in OWNER|MEMBER|COLLABORATOR) trusted="--trusted" ;; esac
+          if [ "$approved" -gt 0 ]; then trusted="--trusted"; fi
+          printf '%s' "$BODY" | python3 scripts/catalog.py review --issue "$ISSUE" \
+            --account-days "$account_days" --recent "$recent" $trusted > review.json
+          cat review.json
+          echo "ok=$(jq -r .ok review.json)" >> "$GITHUB_OUTPUT"
+          echo "path=$(jq -r '.path // ""' review.json)" >> "$GITHUB_OUTPUT"
+      - name: Publish
+        if: steps.review.outputs.ok == 'true'
+        env:
+          FILE: ${{ steps.review.outputs.path }}
+        run: |
+          python3 scripts/catalog.py build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog
+          git commit -m "catalog: add profile from #$ISSUE"
+          git pull --rebase && git push
+          # Labels set with GITHUB_TOKEN do not trigger workflows, so this does not re-run "add".
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label catalog-approved --remove-label catalog-needs-review || true
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --comment "Revisado automáticamente y añadido al catálogo / Reviewed automatically and added to the catalog: \`$FILE\`"
+      - name: Ask for a maintainer
+        if: steps.review.outputs.ok == 'false'
+        run: |
+          {
+            echo "La revisión automática encontró problemas / The automatic review found problems:"
+            echo
+            jq -r '.problems[] | "- " + .' review.json
+            echo
+            echo "Edita el issue con un código nuevo para revisarlo otra vez, o espera a un mantenedor."
+            echo "Edit the issue with a new code to review it again, or wait for a maintainer."
+          } > comment.md
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label catalog-needs-review
+
   add:
-    # Only maintainers can label, so only reviewed submissions get here.
-    if: github.event_name == 'issues' && github.event.label.name == 'catalog-approved'
+    # Maintainer override: only collaborators can label.
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'catalog-approved'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,42 +118,62 @@ jobs:
       - name: Add the profile
         id: add
         env:
-          # Untrusted text: passed through the environment, never interpolated into the script.
           BODY: ${{ github.event.issue.body }}
         run: |
-          set -o pipefail
-          if path=$(printf '%s' "$BODY" | python3 scripts/catalog.py add 2>error.txt); then
+          if ls catalog/profiles/*/"$ISSUE"-*.json >/dev/null 2>&1; then
+            echo "Already in the catalog"; exit 0
+          fi
+          if path=$(printf '%s' "$BODY" | python3 scripts/catalog.py add --issue "$ISSUE" 2>error.txt); then
             echo "path=$path" >> "$GITHUB_OUTPUT"
           else
             echo "error=$(head -c 300 error.txt | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
             exit 1
           fi
-      - run: python3 scripts/catalog.py build
-      - name: Commit
+      - name: Commit and close
+        if: steps.add.outputs.path
         env:
-          ISSUE: ${{ github.event.issue.number }}
+          FILE: ${{ steps.add.outputs.path }}
         run: |
+          python3 scripts/catalog.py build
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add catalog
           git commit -m "catalog: add profile from #$ISSUE"
-          git push
-      - name: Close the issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ github.event.issue.number }}
-          FILE: ${{ steps.add.outputs.path }}
-        # Block scalars: a plain one cannot hold ": ".
-        run: |
-          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Añadido al catálogo / Added to the catalog: \`$FILE\`"
+          git pull --rebase && git push
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --remove-label catalog-needs-review || true
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --comment "Añadido al catálogo / Added to the catalog: \`$FILE\`"
       - name: Report a failure
         if: failure() && steps.add.outputs.error
         env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ github.event.issue.number }}
           ERROR: ${{ steps.add.outputs.error }}
         run: |
           gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "No se pudo añadir / Could not add: $ERROR"
+
+  remove:
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'catalog-remove'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Remove the profile
+        run: |
+          python3 scripts/catalog.py remove --issue "$ISSUE" > removed.txt
+          if [ ! -s removed.txt ]; then
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+              --body "No hay perfiles de este issue en el catálogo / No profiles from this issue in the catalog."
+            exit 0
+          fi
+          python3 scripts/catalog.py build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A catalog
+          git commit -m "catalog: remove profile from #$ISSUE"
+          git pull --rebase && git push
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --body "Retirado del catálogo / Removed from the catalog: $(tr '\n' ' ' < removed.txt)"
 
   build:
     if: github.event_name == 'push'
@@ -95,4 +189,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add catalog
-          git diff --cached --quiet || { git commit -m "catalog: rebuild index"; git push; }
+          git diff --cached --quiet || { git commit -m "catalog: rebuild index"; git pull --rebase; git push; }

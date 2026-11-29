@@ -169,14 +169,20 @@ def build(root):
     return problems
 
 
-def add_submission(text, root):
-    """Store the share code (or JSON) found in `text` under profiles/; returns its path."""
+def add_submission(text, root, issue=None):
+    """Store the share code (or JSON) found in `text` under profiles/; returns its path.
+
+    With `issue`, the file name starts with its number ("12-rog-ally-bateria"),
+    so the profile can be found again to remove it.
+    """
     item = share.parse_text(text)
     if not item["game"]:
         raise share.ShareError("El perfil no indica su juego: compártelo con el juego abierto.")
     folder = os.path.join(root, "profiles", item["game"]["appid"])
     device = (item["device"] or {}).get("name", "")
-    base = share.slug(f"{device} {item['profile']['name']}")[:50].strip("-") or "perfil"
+    base = share.slug(f"{device} {item['profile']['name']}")[:45].strip("-") or "perfil"
+    if issue is not None:
+        base = f"{int(issue)}-{base}"
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{base}.json")
     counter = 2
@@ -185,6 +191,100 @@ def add_submission(text, root):
         counter += 1
     _write_json(path, item)
     return path
+
+
+def remove_submission(root, issue):
+    """Delete the profiles added from `issue`; returns their paths."""
+    removed = []
+    prefix = f"{int(issue)}-"
+    profiles_dir = os.path.join(root, "profiles")
+    for appid in os.listdir(profiles_dir) if os.path.isdir(profiles_dir) else []:
+        folder = os.path.join(profiles_dir, appid)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            if name.startswith(prefix) and name.endswith(".json"):
+                os.remove(os.path.join(folder, name))
+                removed.append(os.path.join(folder, name))
+    return sorted(removed)
+
+
+# ---- automatic review (repository) ---------------------------------------------
+# A submission that passes every check is published without a maintainer;
+# otherwise the problems are posted on the issue and it waits for one.
+# Settings cannot do harm (normalize_share bounds them); these checks are
+# about quality and spam.
+
+MIN_MINUTES = 10
+MIN_WATTS = 3
+MIN_ACCOUNT_DAYS = 7
+MAX_DAILY_SUBMISSIONS = 5
+LINK = re.compile(
+    r"(https?://|www\.|\b[\w-]+\.(com|net|org|io|gg|ly|me|xyz|ru|cn|info|biz|co|link|app|site|shop)\b)",
+    re.IGNORECASE,
+)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def max_watts(tdp):
+    """Plausible whole-system draw for a TDP: the APU plus screen, RAM, Wi-Fi..."""
+    return tdp * 1.3 + 10
+
+
+def _settings_key(item):
+    profile = {key: value for key, value in item["profile"].items() if key != "name"}
+    model = (item["device"] or {}).get("model", "")
+    return json.dumps([item["game"]["appid"], model, profile], sort_keys=True)
+
+
+def review(item, root, account_days=None, recent=0, trusted=False):
+    """Problems that keep `item` from being published automatically ([] = publish)."""
+    problems = []
+    if not item["game"]:
+        problems.append("No indica el juego: compártelo con el juego abierto. / No game: share it with the game running.")
+    if not item["device"] or not item["device"].get("model"):
+        problems.append("No indica el dispositivo. / No device.")
+    battery = item["battery"]
+    if not battery:
+        problems.append("No tiene mediciones con batería. / No battery measurements.")
+    else:
+        if battery["minutes"] < MIN_MINUTES:
+            problems.append(
+                f"Solo {battery['minutes']} min medidos con batería; hacen falta {MIN_MINUTES}. "
+                f"/ Only {battery['minutes']} min measured on battery; {MIN_MINUTES} needed."
+            )
+        tdp = item["profile"]["tdp"]
+        if battery["watts"] < MIN_WATTS or battery["watts"] > max_watts(tdp):
+            problems.append(
+                f"El consumo medido ({battery['watts']} W) no es coherente con un TDP de {tdp} W. "
+                f"/ The measured draw ({battery['watts']} W) does not match a {tdp} W TDP."
+            )
+    for label, text in (("nombre / name", item["profile"]["name"]), ("nota / note", item["notes"])):
+        if LINK.search(text or "") or EMAIL.search(text or ""):
+            problems.append(f"El campo {label} tiene enlaces o correos. / The {label} field has links or emails.")
+    if item["game"]:
+        key = _settings_key(item)
+        folder = os.path.join(root, "profiles", item["game"]["appid"])
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            try:
+                with open(os.path.join(folder, name), "r", encoding="utf-8") as handle:
+                    existing = share.parse_text(handle.read())
+            except (OSError, share.ShareError):
+                continue
+            if existing["game"] and _settings_key(existing) == key:
+                problems.append(f"Ya existe un perfil igual: {name}. / The same profile already exists: {name}.")
+                break
+    if not trusted:
+        if account_days is not None and account_days < MIN_ACCOUNT_DAYS:
+            problems.append(
+                f"La cuenta de GitHub tiene menos de {MIN_ACCOUNT_DAYS} días. "
+                f"/ The GitHub account is less than {MIN_ACCOUNT_DAYS} days old."
+            )
+        if recent > MAX_DAILY_SUBMISSIONS:
+            problems.append(
+                f"Más de {MAX_DAILY_SUBMISSIONS} envíos en 24 h. / More than {MAX_DAILY_SUBMISSIONS} submissions in 24 h."
+            )
+    return problems
 
 
 def _write_json(path, document):

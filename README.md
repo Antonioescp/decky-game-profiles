@@ -113,10 +113,17 @@ El catálogo son archivos estáticos en `catalog/` de este repositorio, servidos
 - El frontend los descarga con `fetchNoCors`.
 - El backend (`catalog.py`) los valida perfil por perfil y guarda la última copia buena, que se usa sin conexión.
 
-Para publicar, **Compartir perfil → Publicar en el catálogo** abre un issue con el formulario `profile.yml` y el código ya rellenado. Hace falta una cuenta de GitHub. Al poner la etiqueta `catalog-approved`, el workflow `.github/workflows/catalog.yml`:
-- Añade el perfil en `catalog/profiles/<appid>/`.
-- Regenera `index.json` y `games/`.
-- Cierra el issue.
+Para publicar, **Compartir perfil → Publicar en el catálogo** abre un issue con el formulario `profile.yml` y el código ya rellenado. Hace falta una cuenta de GitHub. El workflow `.github/workflows/catalog.yml` lo revisa solo (`scripts/catalog.py review`):
+- **Calidad:** el perfil tiene juego y dispositivo, al menos 10 minutos medidos con batería, y un consumo coherente con el TDP (entre 3 W y TDP × 1,3 + 10 W).
+- **Texto:** el nombre y la nota pueden decir cualquier cosa, salvo enlaces o correos.
+- **Duplicados:** no hay ya un perfil con los mismos ajustes para el mismo juego y dispositivo.
+- **Cuenta:** tiene al menos 7 días y no más de 5 envíos en 24 h. No se aplica a colaboradores ni a quien ya tiene perfiles aprobados.
+
+Si pasa, el workflow añade el perfil en `catalog/profiles/<appid>/<issue>-….json`, regenera `index.json` y `games/` y cierra el issue. Si no, comenta los problemas y le pone `catalog-needs-review`. Al editar el issue se revisa de nuevo.
+
+Las etiquetas de mantenedor:
+- `catalog-approved` publica el perfil aunque no haya pasado la revisión.
+- `catalog-remove` lo retira del catálogo.
 
 También se aceptan PR, que el workflow valida con `scripts/catalog.py check`. Detalles en `catalog/README.md`.
 
