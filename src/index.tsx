@@ -355,6 +355,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
       <SectionLabel>Pantalla</SectionLabel>
       <PanelSectionRow>
         <DropdownItem
+          layout="below"
           label="Resolución"
           description="Resolución máxima de Steam. Se aplica al lanzar el juego."
           rgOptions={RESOLUTIONS.map((value) => ({ label: resolutionLabel(value), data: value }))}
