@@ -16,6 +16,8 @@ import type {
   ModeState,
   Profile,
   ProfilesData,
+  SdtdpSettings,
+  TdpCapabilities,
   ViewMode,
 } from "./types";
 import { MODE_LABELS } from "./types";
@@ -53,7 +55,7 @@ type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 // Result fragments are plain strings ("TDP 12W", "LSFG error: …"); the UI
 // shows each as a chip, red when that step failed.
 function toNote(text: string): ApplyNote {
-  const failed = /error|no responde|no disponible/i.test(text);
+  const failed = /error|no responde|no disponible|falló/i.test(text);
   const neutral = /sin cambios/i.test(text);
   return { text, ok: failed ? false : neutral ? null : true };
 }
@@ -116,6 +118,7 @@ class Controller {
     compat: [],
     busy: false,
     tdpLimits: { min: 4, max: 40 },
+    tdpCaps: null,
   };
 
   private listeners = new Set<() => void>();
@@ -238,6 +241,83 @@ class Controller {
     }
     if (max < min) max = min;
     this.set({ tdpLimits: { min, max } });
+    await this.refreshTdpCaps(settings.ok ? (settings.result as any) : null);
+  }
+
+  /** GPU range, EPP / governor options and CPU features, for the expert editor. */
+  private async refreshTdpCaps(settings: any) {
+    if (!settings || typeof settings !== "object") return;
+    const info = await this.callOther(["tdp"], "get_power_control_info");
+    const power = info.ok && info.result && typeof info.result === "object" ? (info.result as any) : {};
+    const caps: TdpCapabilities = {
+      gpuMin: Number(settings.minGpuFrequency) || 0,
+      gpuMax: Number(settings.maxGpuFrequency) || 0,
+      scalingDriver: String(power.scalingDriver || ""),
+      eppOptions: Array.isArray(power.eppOptions) ? power.eppOptions.filter((o: any) => o !== "custom") : [],
+      governorOptions: Array.isArray(power.powerGovernorOptions) ? power.powerGovernorOptions : [],
+      supportsCpuBoost: Boolean(power.supportsCpuBoost),
+      supportsSmt: Boolean(power.supportsSmt),
+    };
+    this.set({ tdpCaps: caps });
+  }
+
+  /**
+   * Push the profile's advanced SimpleDeckyTDP options into the same profile
+   * key the TDP went to. Only options the profile sets are touched, and only
+   * when SimpleDeckyTDP's stored value differs (SMT toggling is not free).
+   * Returns the number of options written, or an error message.
+   */
+  private async applySdtdpExtras(
+    sdtdp: SdtdpSettings | undefined,
+    profileId: string,
+    current: any,
+  ): Promise<number | string> {
+    if (!sdtdp || !Object.keys(sdtdp).length) return 0;
+    const caps = this.state.tdpCaps;
+    const stored = current && typeof current === "object" ? current : {};
+    let written = 0;
+    const call = async (method: string, ...args: any[]) => {
+      const result = await this.callOther(["tdp"], method, ...args);
+      if (!result.ok) throw new Error(method);
+      written++;
+    };
+    try {
+      if (sdtdp.gpuMode) {
+        const [min, max] =
+          sdtdp.gpuMode === "BATTERY"
+            ? [-1, -1]
+            : sdtdp.gpuMode === "BALANCE"
+              ? [0, 0]
+              : sdtdp.gpuMode === "PERFORMANCE"
+                ? [-1, 0]
+                : sdtdp.gpuMode === "FIXED"
+                  ? [sdtdp.gpuFixed!, sdtdp.gpuFixed!]
+                  : [sdtdp.gpuMin!, sdtdp.gpuMax!];
+        const same =
+          stored.gpuMode === sdtdp.gpuMode &&
+          (sdtdp.gpuMode !== "FIXED" || stored.fixedGpuFrequency === sdtdp.gpuFixed) &&
+          (sdtdp.gpuMode !== "RANGE" ||
+            (stored.minGpuFrequency === sdtdp.gpuMin && stored.maxGpuFrequency === sdtdp.gpuMax));
+        if (!same) await call("persist_gpu", min, max, profileId);
+      }
+      if (sdtdp.cpuBoost !== undefined && caps?.supportsCpuBoost !== false && stored.cpuBoost !== sdtdp.cpuBoost) {
+        await call("persist_cpu_boost", sdtdp.cpuBoost, profileId);
+      }
+      if (sdtdp.smt !== undefined && caps?.supportsSmt !== false && stored.smt !== sdtdp.smt) {
+        await call("persist_smt", sdtdp.smt, profileId);
+      }
+      const driver = caps?.scalingDriver;
+      const controls = driver ? stored.powerControls?.[driver] || {} : {};
+      if (sdtdp.governor && driver && controls.powerGovernor !== sdtdp.governor) {
+        await call("set_power_governor", { scalingDriver: driver, powerGovernor: sdtdp.governor }, profileId);
+      }
+      if (sdtdp.epp && driver && controls.epp !== sdtdp.epp) {
+        await call("set_epp", { scalingDriver: driver, epp: sdtdp.epp }, profileId);
+      }
+    } catch (error) {
+      return `SimpleDeckyTDP ${error instanceof Error ? error.message : error} falló`;
+    }
+    return written;
   }
 
   private scheduleApply(reason: ApplyReason, delay = 400) {
@@ -294,7 +374,10 @@ class Controller {
       const value = settings.result as any;
       if (!settings.ok) tdpProbe = null;
       else if (!value || typeof value !== "object") tdpProbe = "get_settings no devuelve ajustes";
-      else if (value.tdpProfiles !== undefined && (typeof value.tdpProfiles !== "object" || value.tdpProfiles === null)) {
+      else if (
+        value.tdpProfiles !== undefined &&
+        (typeof value.tdpProfiles !== "object" || value.tdpProfiles === null)
+      ) {
         tdpProbe = "tdpProfiles tiene otro formato";
       } else tdpProbe = "";
     }
@@ -313,7 +396,11 @@ class Controller {
       if (!profiles.ok && !config.ok) lsfgProbe = null;
       else if (!profiles.ok || !profilesValue?.success || typeof profilesValue.current_profile !== "string") {
         lsfgProbe = "sin perfiles con nombre (get_profiles)";
-      } else if (!config.ok || typeof configValue?.multiplier !== "number" || typeof configValue?.flow_scale !== "number") {
+      } else if (
+        !config.ok ||
+        typeof configValue?.multiplier !== "number" ||
+        typeof configValue?.flow_scale !== "number"
+      ) {
         lsfgProbe = "get_lsfg_config sin multiplier / flow_scale";
       } else lsfgProbe = "";
     }
@@ -423,7 +510,11 @@ class Controller {
     try {
       // 1. TDP: prefer SimpleDeckyTDP's RPC, fall back to its settings file.
       try {
-        notes.push(this.compatible("tdp") ? await this.applyTdp(appid, profile.tdp, mode.ac) : this.skipped("tdp", "TDP"));
+        notes.push(
+          this.compatible("tdp")
+            ? await this.applyTdp(appid, profile.tdp, mode.ac, profile.sdtdp)
+            : this.skipped("tdp", "TDP"),
+        );
       } catch (error) {
         notes.push(`TDP error: ${error}`);
       }
@@ -448,7 +539,9 @@ class Controller {
             enabled: profile.fsr.enabled,
             sharpness: profile.fsr.sharpness,
           });
-          notes.push(fsrResult?.ok ? `FSR ${profile.fsr.enabled ? "on" : "off"}` : `FSR error: ${fsrResult?.error || "?"}`);
+          notes.push(
+            fsrResult?.ok ? `FSR ${profile.fsr.enabled ? "on" : "off"}` : `FSR error: ${fsrResult?.error || "?"}`,
+          );
         } catch (error) {
           notes.push(`FSR error: ${error}`);
         }
@@ -489,7 +582,7 @@ class Controller {
     }
   }
 
-  private async applyTdp(appid: string, tdp: number, ac: boolean): Promise<string> {
+  private async applyTdp(appid: string, tdp: number, ac: boolean, sdtdp?: SdtdpSettings): Promise<string> {
     const { min, max } = this.state.tdpLimits;
     const safeTdp = Math.min(max, Math.max(min, Math.round(tdp)));
     const limited = safeTdp !== tdp ? ` (límite ${max}W)` : "";
@@ -500,12 +593,14 @@ class Controller {
     // "AC power profiles" option on and the device on AC that is
     // `<appid>-ac-power`. persist_tdp merges that one key and applies it now.
     const settings = await this.callOther(["tdp"], "get_settings");
-    const remote = settings.ok && settings.result && typeof settings.result === "object" ? (settings.result as any) : null;
+    const remote =
+      settings.ok && settings.result && typeof settings.result === "object" ? (settings.result as any) : null;
     if (remote) {
       const advanced = remote.advanced && typeof remote.advanced === "object" ? remote.advanced : {};
       const acProfiles = ac && Boolean(advanced.acPowerProfiles);
       const profileId = acProfiles ? `${appid}-ac-power` : appid;
-      const forcedMax = acProfiles && Boolean(advanced.maxTdpOnAcPower) ? " (SimpleDeckyTDP fuerza el máximo en AC)" : "";
+      const forcedMax =
+        acProfiles && Boolean(advanced.maxTdpOnAcPower) ? " (SimpleDeckyTDP fuerza el máximo en AC)" : "";
 
       if (remote.enableTdpProfiles !== true) {
         await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
@@ -513,7 +608,13 @@ class Controller {
       const persisted = await this.callOther(["tdp"], "persist_tdp", safeTdp, profileId);
       if (persisted.ok) {
         const check = await this.callOther(["tdp"], "get_settings");
-        if ((check.result as any)?.tdpProfiles?.[profileId]?.tdp === safeTdp) return done(forcedMax);
+        const stored = (check.result as any)?.tdpProfiles?.[profileId];
+        if (stored?.tdp === safeTdp) {
+          const extras = await this.applySdtdpExtras(sdtdp, profileId, stored);
+          const extraNote =
+            typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? " + avanzado" : "";
+          return done(forcedMax + extraNote);
+        }
         this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId}`, "warning");
       }
     }
@@ -638,7 +739,10 @@ class Controller {
   async setSectionOpen(id: string, open: boolean) {
     if (!this.state.data) return;
     const settings = this.state.data.settings;
-    await this.commit({ ...this.state.data, settings: { ...settings, sections: { ...settings.sections, [id]: open } } });
+    await this.commit({
+      ...this.state.data,
+      settings: { ...settings, sections: { ...settings.sections, [id]: open } },
+    });
   }
 
   async setBatteryLog(enabled: boolean) {

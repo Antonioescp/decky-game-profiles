@@ -122,6 +122,19 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(data["games"]["1"]["byMode"], {"ac": "battery-performance"})
         self.assertEqual(data["defaults"]["battery"], "battery-endurance")
 
+    def test_sdtdp_options_keep_only_valid_user_values(self):
+        self.assertEqual(store.normalize_sdtdp(None), {})
+        self.assertEqual(
+            store.normalize_sdtdp({"gpuMode": "RANGE", "gpuMin": 2000, "gpuMax": 900, "cpuBoost": True,
+                                   "smt": "yes", "epp": "balance_power", "governor": "rm -rf"}),
+            {"gpuMode": "RANGE", "gpuMin": 900, "gpuMax": 2000, "cpuBoost": True, "epp": "balance_power"},
+        )
+        self.assertEqual(store.normalize_sdtdp({"gpuMode": "FIXED", "gpuFixed": 99999}),
+                         {"gpuMode": "FIXED", "gpuFixed": 4000})
+        self.assertEqual(store.normalize_sdtdp({"gpuMode": "TURBO"}), {})
+        profile = store.normalize_profile({"id": "x", "sdtdp": {"smt": False}})
+        self.assertEqual(profile["sdtdp"], {"smt": False})
+
     def test_view_settings_are_validated(self):
         raw = copy.deepcopy(store.DEFAULT_DATA)
         raw["settings"] = {"viewMode": "expert", "sections": {"battery": True, "x": "nope"}}

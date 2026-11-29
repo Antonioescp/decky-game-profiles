@@ -40,6 +40,7 @@ import {
   type Mode,
   type Profile,
   type ProfilesData,
+  type SdtdpSettings,
 } from "./types";
 
 const RESOLUTIONS = ["Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600"];
@@ -488,6 +489,169 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
   );
 }
 
+const UNSET = "__unset__";
+const EPP_LABELS: Record<string, string> = {
+  power: "Ahorro",
+  balance_power: "Equilibrado (ahorro)",
+  balance_performance: "Equilibrado (rendimiento)",
+  performance: "Rendimiento",
+};
+const GOVERNOR_LABELS: Record<string, string> = { powersave: "Ahorro (powersave)", performance: "Rendimiento" };
+const GPU_MODE_OPTIONS = [
+  { label: "Sin cambiar", data: UNSET },
+  { label: "Batería (mínima)", data: "BATTERY" },
+  { label: "Equilibrado", data: "BALANCE" },
+  { label: "Rendimiento (máxima)", data: "PERFORMANCE" },
+  { label: "Frecuencia fija", data: "FIXED" },
+  { label: "Rango", data: "RANGE" },
+];
+const TRI_STATE = [
+  { label: "Sin cambiar", data: UNSET },
+  { label: "Activado", data: true },
+  { label: "Desactivado", data: false },
+];
+
+/**
+ * Expert: SimpleDeckyTDP's GPU / CPU options for this profile. "Sin cambiar"
+ * removes the key, so SimpleDeckyTDP keeps whatever it has.
+ */
+function SdtdpOptions({ profile, patch }: { profile: Profile; patch: (values: Partial<Profile>) => void }) {
+  const caps = useController().tdpCaps;
+  const sdtdp = profile.sdtdp || {};
+  const set = (values: Partial<SdtdpSettings>) => {
+    const next: Record<string, any> = { ...sdtdp, ...values };
+    for (const key of Object.keys(next)) if (next[key] === undefined || next[key] === UNSET) delete next[key];
+    patch({ sdtdp: next as SdtdpSettings });
+  };
+  if (!caps) {
+    return (
+      <PanelSectionRow>
+        <div style={hint}>SimpleDeckyTDP no responde: no se pueden leer sus opciones avanzadas.</div>
+      </PanelSectionRow>
+    );
+  }
+  const gpuLow = caps.gpuMin || 200;
+  const gpuHigh = caps.gpuMax || 3000;
+  const clampGpu = (value: number | undefined, fallback: number) =>
+    Math.min(gpuHigh, Math.max(gpuLow, Math.round((value ?? fallback) / 50) * 50));
+
+  return (
+    <>
+      <PanelSectionRow>
+        <GuardedDropdownItem
+          label="GPU"
+          description={caps.gpuMax ? `Rango del dispositivo: ${gpuLow}–${gpuHigh} MHz.` : undefined}
+          rgOptions={GPU_MODE_OPTIONS}
+          selectedOption={sdtdp.gpuMode ?? UNSET}
+          onChange={({ data: gpuMode }) =>
+            set(
+              gpuMode === UNSET
+                ? { gpuMode: undefined, gpuFixed: undefined, gpuMin: undefined, gpuMax: undefined }
+                : {
+                    gpuMode,
+                    gpuFixed: gpuMode === "FIXED" ? clampGpu(sdtdp.gpuFixed, (gpuLow + gpuHigh) / 2) : undefined,
+                    gpuMin: gpuMode === "RANGE" ? clampGpu(sdtdp.gpuMin, gpuLow) : undefined,
+                    gpuMax: gpuMode === "RANGE" ? clampGpu(sdtdp.gpuMax, gpuHigh) : undefined,
+                  },
+            )
+          }
+        />
+      </PanelSectionRow>
+      {sdtdp.gpuMode === "FIXED" && (
+        <PanelSectionRow>
+          <SliderField
+            label="Frecuencia GPU"
+            min={gpuLow}
+            max={gpuHigh}
+            step={50}
+            value={clampGpu(sdtdp.gpuFixed, (gpuLow + gpuHigh) / 2)}
+            showValue
+            valueSuffix=" MHz"
+            onChange={(gpuFixed) => set({ gpuFixed })}
+          />
+        </PanelSectionRow>
+      )}
+      {sdtdp.gpuMode === "RANGE" && (
+        <>
+          <PanelSectionRow>
+            <SliderField
+              label="GPU mínima"
+              min={gpuLow}
+              max={gpuHigh - 50}
+              step={50}
+              value={clampGpu(sdtdp.gpuMin, gpuLow)}
+              showValue
+              valueSuffix=" MHz"
+              onChange={(gpuMin) => set({ gpuMin, gpuMax: Math.max(sdtdp.gpuMax ?? gpuHigh, gpuMin + 50) })}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField
+              label="GPU máxima"
+              min={gpuLow + 50}
+              max={gpuHigh}
+              step={50}
+              value={clampGpu(sdtdp.gpuMax, gpuHigh)}
+              showValue
+              valueSuffix=" MHz"
+              onChange={(gpuMax) => set({ gpuMax, gpuMin: Math.min(sdtdp.gpuMin ?? gpuLow, gpuMax - 50) })}
+            />
+          </PanelSectionRow>
+        </>
+      )}
+      {caps.supportsCpuBoost && (
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            label="CPU boost"
+            rgOptions={TRI_STATE}
+            selectedOption={sdtdp.cpuBoost ?? UNSET}
+            onChange={({ data: cpuBoost }) => set({ cpuBoost })}
+          />
+        </PanelSectionRow>
+      )}
+      {caps.supportsSmt && (
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            label="SMT"
+            description="Desactivarlo deja la mitad de hilos: ahorra en juegos poco exigentes."
+            rgOptions={TRI_STATE}
+            selectedOption={sdtdp.smt ?? UNSET}
+            onChange={({ data: smt }) => set({ smt })}
+          />
+        </PanelSectionRow>
+      )}
+      {caps.eppOptions.length > 0 && (
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            layout="below"
+            label="Preferencia de energía (EPP)"
+            rgOptions={[
+              { label: "Sin cambiar", data: UNSET },
+              ...caps.eppOptions.map((value) => ({ label: EPP_LABELS[value] || value, data: value })),
+            ]}
+            selectedOption={sdtdp.epp ?? UNSET}
+            onChange={({ data: epp }) => set({ epp })}
+          />
+        </PanelSectionRow>
+      )}
+      {caps.governorOptions.length > 0 && (
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            layout="below"
+            label="Governor de CPU"
+            rgOptions={[
+              { label: "Sin cambiar", data: UNSET },
+              ...caps.governorOptions.map((value) => ({ label: GOVERNOR_LABELS[value] || value, data: value })),
+            ]}
+            selectedOption={sdtdp.governor ?? UNSET}
+            onChange={({ data: governor }) => set({ governor })}
+          />
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   const { open, profileId: editingId } = state.editor;
@@ -585,6 +749,15 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             }}
           />
         </PanelSectionRow>
+        {expert ? (
+          <SdtdpOptions profile={profile} patch={patch} />
+        ) : (
+          Object.keys(profile.sdtdp || {}).length > 0 && (
+            <PanelSectionRow>
+              <div style={hint}>Este perfil también ajusta GPU/CPU de SimpleDeckyTDP (se edita en modo experto).</div>
+            </PanelSectionRow>
+          )
+        )}
       </Group>
 
       <Group id="editor.display" title="Pantalla">

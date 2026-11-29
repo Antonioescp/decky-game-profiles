@@ -87,6 +87,44 @@ def _clamp(value, low, high, fallback):
     return min(high, max(low, number))
 
 
+GPU_MODES = ("BATTERY", "BALANCE", "PERFORMANCE", "FIXED", "RANGE")
+_POWER_VALUE_CHARS = set("abcdefghijklmnopqrstuvwxyz_")
+
+
+def _power_value(value):
+    """EPP / governor names are short lowercase identifiers from sysfs."""
+    if isinstance(value, str) and 0 < len(value) <= 40 and set(value) <= _POWER_VALUE_CHARS:
+        return value
+    return None
+
+
+def normalize_sdtdp(raw):
+    """Advanced SimpleDeckyTDP options. Only keys the user set are kept:
+    a missing key means "leave SimpleDeckyTDP's own value alone"."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    mode = raw.get("gpuMode")
+    if mode in GPU_MODES:
+        out["gpuMode"] = mode
+        if mode == "FIXED":
+            out["gpuFixed"] = int(_clamp(raw.get("gpuFixed", 1600), 200, 4000, 1600))
+        if mode == "RANGE":
+            low = int(_clamp(raw.get("gpuMin", 800), 200, 4000, 800))
+            high = int(_clamp(raw.get("gpuMax", 2000), 200, 4000, 2000))
+            out["gpuMin"], out["gpuMax"] = min(low, high), max(low, high)
+            if out["gpuMin"] == out["gpuMax"]:
+                out["gpuMax"] = out["gpuMin"] + 100
+    for key in ("cpuBoost", "smt"):
+        if isinstance(raw.get(key), bool):
+            out[key] = raw[key]
+    for key in ("epp", "governor"):
+        value = _power_value(raw.get(key))
+        if value:
+            out[key] = value
+    return out
+
+
 def normalize_profile(raw):
     """Return a safe, complete profile dict (never raises on bad input)."""
     if not isinstance(raw, dict):
@@ -123,6 +161,7 @@ def normalize_profile(raw):
             "multiplier": multiplier,
             "flowScale": flow_scale,
         },
+        "sdtdp": normalize_sdtdp(raw.get("sdtdp")),
     }
 
 

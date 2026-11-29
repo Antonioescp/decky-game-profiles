@@ -11,6 +11,30 @@ export const MODE_LABELS: Record<Mode, string> = {
   docked: "Dock (HDMI/DP)",
 };
 
+export type GpuMode = "BATTERY" | "BALANCE" | "PERFORMANCE" | "FIXED" | "RANGE";
+
+export interface SdtdpSettings {
+  gpuMode?: GpuMode;
+  gpuFixed?: number;
+  gpuMin?: number;
+  gpuMax?: number;
+  cpuBoost?: boolean;
+  smt?: boolean;
+  epp?: string;
+  governor?: string;
+}
+
+/** What SimpleDeckyTDP supports on this device (from get_settings + get_power_control_info). */
+export interface TdpCapabilities {
+  gpuMin: number;
+  gpuMax: number;
+  scalingDriver: string;
+  eppOptions: string[];
+  governorOptions: string[];
+  supportsCpuBoost: boolean;
+  supportsSmt: boolean;
+}
+
 export interface FsrSettings {
   enabled: boolean;
   sharpness: number;
@@ -30,6 +54,8 @@ export interface Profile {
   resolution: string;
   fsr: FsrSettings;
   lsfg: LsfgSettings;
+  /** Expert: advanced SimpleDeckyTDP options; a missing key leaves its value alone. */
+  sdtdp?: SdtdpSettings;
 }
 
 export interface GameEntry {
@@ -88,6 +114,7 @@ export interface ControllerState {
   lastNotes: ApplyNote[];
   busy: boolean;
   tdpLimits: TdpLimits;
+  tdpCaps: TdpCapabilities | null;
   lsfgCheck: LsfgCheck | null;
   editor: EditorState;
   /** Time window of the battery chart, in seconds. */
