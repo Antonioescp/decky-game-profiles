@@ -1,8 +1,9 @@
-"""Adapters that write the configuration files of the orchestrated plugins.
+"""Fallback writer for SimpleDeckyTDP's settings file.
 
-The frontend prefers each plugin's public RPC method when it is available;
-these writers are the fallback and the source of truth for SimpleDeckyTDP,
-whose public `poll_tdp` reads straight from its settings file.
+The frontend talks to SimpleDeckyTDP and decky-lsfg-vk through their public
+RPC methods. This writer is only used when SimpleDeckyTDP does not answer;
+its `poll_tdp` reads straight from this file, so the value still applies on
+its next poll.
 """
 
 import json
@@ -10,11 +11,6 @@ import os
 import tempfile
 
 import decky
-
-try:
-    import tomllib
-except ImportError:  # pragma: no cover - Python < 3.11
-    tomllib = None
 
 _tdp_settings_path = None
 
@@ -76,12 +72,12 @@ def find_tdp_settings_path():
     return None
 
 
-def write_tdp_profile(appid, tdp):
-    """Write the selected TDP into both the normal and the SDTDP AC profile key.
+def write_tdp_profile(appid, tdp, ac=False):
+    """Write the TDP into the profile key SimpleDeckyTDP will poll.
 
-    SimpleDeckyTDP switches to `<appid>-ac-power` when its own AC profiles are
-    enabled. Writing both keys means our profile wins in either configuration
-    without having to change the other plugin's advanced options.
+    With its "AC power profiles" option on and the device on AC, SimpleDeckyTDP
+    uses `<appid>-ac-power`; otherwise plain `<appid>`. Only that key is
+    written, so the battery and AC profiles of a game stay independent.
     """
     path = find_tdp_settings_path()
     if not path:
@@ -97,13 +93,16 @@ def write_tdp_profile(appid, tdp):
         if not isinstance(profiles, dict):
             profiles = {}
 
+        advanced = data.get("advanced")
+        ac_profiles = bool(ac) and isinstance(advanced, dict) and bool(advanced.get("acPowerProfiles"))
         game_id = str(appid or "default")
-        for key in (game_id, f"{game_id}-ac-power"):
-            profile = profiles.get(key)
-            if not isinstance(profile, dict):
-                profile = {}
-            profile["tdp"] = int(tdp)
-            profiles[key] = profile
+        if ac_profiles:
+            game_id = f"{game_id}-ac-power"
+        profile = profiles.get(game_id)
+        if not isinstance(profile, dict):
+            profile = {}
+        profile["tdp"] = int(tdp)
+        profiles[game_id] = profile
 
         data["tdpProfiles"] = profiles
         data["enableTdpProfiles"] = True
@@ -111,118 +110,4 @@ def write_tdp_profile(appid, tdp):
         return {"ok": True, "path": path, "gameId": game_id}
     except Exception as error:
         decky.logger.error(f"game-profiles: failed to write TDP profile: {error}")
-        return {"ok": False, "error": str(error)}
-
-
-def _lsfg_config_path():
-    user_home = getattr(decky, "DECKY_USER_HOME", os.path.expanduser("~"))
-    return os.path.join(user_home, ".config", "lsfg-vk", "conf.toml")
-
-
-def _toml_string(value):
-    return json.dumps(str(value))
-
-
-def _active_in(profile):
-    """Normalise `active_in`, which upstream accepts as string or list."""
-    value = profile.get("active_in", [])
-    if isinstance(value, str):
-        return [value] if value else []
-    if isinstance(value, list):
-        return [str(item) for item in value if str(item)]
-    return []
-
-
-def _read_lsfg_profiles(path):
-    """Return (profiles, global_config, readable).
-
-    `readable` is False when an existing file could not be parsed. Callers must
-    not overwrite it in that case, otherwise every other game profile would be
-    lost.
-    """
-    defaults = {"dll": "", "no_fp16": False}
-    if not os.path.isfile(path):
-        return [], defaults, True
-    if tomllib is None:
-        return [], defaults, False
-    try:
-        with open(path, "rb") as handle:
-            data = tomllib.load(handle)
-    except Exception:
-        return [], defaults, False
-    if data.get("version") != 2:
-        # Legacy formats are migrated by the plugin itself; do not overwrite.
-        return [], defaults, False
-    global_config = data.get("global", {}) if isinstance(data.get("global"), dict) else {}
-    profiles = data.get("profile", []) if isinstance(data.get("profile"), list) else []
-    return profiles, {
-        "dll": str(global_config.get("dll", "") or ""),
-        "no_fp16": not bool(global_config.get("allow_fp16", True)),
-    }, True
-
-
-def _write_lsfg_profiles(path, profiles, global_config):
-    lines = ["version = 2", "", "[global]"]
-    if global_config.get("dll"):
-        lines.append(f"dll = {_toml_string(global_config['dll'])}")
-    lines.append(f"allow_fp16 = {str(not bool(global_config.get('no_fp16'))).lower()}")
-    for profile in profiles:
-        lines.extend(["", "[[profile]]", f"name = {_toml_string(profile.get('name', ''))}"])
-        active_in = _active_in(profile)
-        if active_in:
-            values = ", ".join(_toml_string(item) for item in active_in)
-            lines.append(f"active_in = [ {values} ]")
-        lines.extend([
-            "pacing_mode = \"vsync\"",
-            f"multiplier = {int(profile.get('multiplier', 2))}",
-            f"flow_scale = {float(profile.get('flow_scale', 0.8))}",
-            f"performance_mode = {str(bool(profile.get('performance_mode'))).lower()}",
-            f"override_present_mode = {str(bool(profile.get('override_present_mode', True))).lower()}",
-            f"preserve_swapchain_image_count = {str(bool(profile.get('preserve_swapchain_image_count'))).lower()}",
-        ])
-    _atomic_write(path, "\n".join(lines) + "\n")
-
-
-def write_lsfg_profile(appid, game_name, config):
-    """Fallback writer for lsfg-vk's v2 conf.toml."""
-    path = _lsfg_config_path()
-    profiles, global_config, readable = _read_lsfg_profiles(path)
-    if not readable:
-        return {"ok": False, "error": "could not parse existing lsfg conf.toml; refusing to overwrite"}
-    appid = str(appid)
-    profiles = [p for p in profiles if appid not in _active_in(p)]
-    name = f"{game_name} ({appid})" if game_name else appid
-    existing = next((p for p in profiles if str(p.get("name", "")) == name), {})
-    profile = dict(existing)
-    profile.update({
-        "name": name,
-        "active_in": [appid],
-        "multiplier": int(config.get("multiplier", 2)),
-        "flow_scale": float(config.get("flowScale", config.get("flow_scale", 0.8))),
-        "performance_mode": bool(config.get("performanceMode", config.get("performance_mode", False))),
-        "override_present_mode": True,
-        "preserve_swapchain_image_count": False,
-    })
-    profiles.append(profile)
-    try:
-        _write_lsfg_profiles(path, profiles, global_config)
-        return {"ok": True, "path": path, "profile": name}
-    except Exception as error:
-        decky.logger.error(f"game-profiles: failed to write lsfg profile: {error}")
-        return {"ok": False, "error": str(error)}
-
-
-def reset_lsfg_profile(appid):
-    """Remove the lsfg-vk profile for a game (i.e. disable frame generation)."""
-    path = _lsfg_config_path()
-    profiles, global_config, readable = _read_lsfg_profiles(path)
-    if not readable:
-        return {"ok": False, "error": "could not parse existing lsfg conf.toml; refusing to overwrite"}
-    appid = str(appid)
-    profiles = [p for p in profiles if appid not in _active_in(p)]
-    try:
-        _write_lsfg_profiles(path, profiles, global_config)
-        return {"ok": True, "path": path}
-    except Exception as error:
-        decky.logger.error(f"game-profiles: failed to reset lsfg profile: {error}")
         return {"ok": False, "error": str(error)}

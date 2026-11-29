@@ -143,43 +143,19 @@ class IntegrationTests(unittest.TestCase):
                 written = json.loads(target.read_text())
                 self.assertEqual(written["advanced"], {"foo": 1})
                 self.assertEqual(written["tdpProfiles"]["123"]["tdp"], 10)
-                self.assertEqual(written["tdpProfiles"]["123-ac-power"]["tdp"], 10)
+                self.assertNotIn("123-ac-power", written["tdpProfiles"])
                 self.assertTrue(written["enableTdpProfiles"])
+
+                # AC power profiles on + device on AC: only the -ac-power key.
+                target.write_text(json.dumps({"advanced": {"acPowerProfiles": True}, "tdpProfiles": {"123": {"tdp": 8}}}))
+                result = integrations.write_tdp_profile("123", 25, True)
+                self.assertTrue(result["ok"])
+                written = json.loads(target.read_text())
+                self.assertEqual(written["tdpProfiles"]["123"]["tdp"], 8)
+                self.assertEqual(written["tdpProfiles"]["123-ac-power"]["tdp"], 25)
             finally:
                 integrations._decky_home = original
                 integrations._tdp_settings_path = None
-
-    def test_lsfg_roundtrip(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "conf.toml"
-            original = integrations._lsfg_config_path
-            integrations._lsfg_config_path = lambda: str(target)
-            try:
-                result = integrations.write_lsfg_profile("123", "Game", {"multiplier": 3, "flowScale": 0.6})
-                self.assertTrue(result["ok"])
-                content = target.read_text()
-                self.assertIn("version = 2", content)
-                self.assertIn("multiplier = 3", content)
-                self.assertIn("flow_scale = 0.6", content)
-
-                integrations.reset_lsfg_profile("123")
-                self.assertNotIn("active_in", target.read_text())
-            finally:
-                integrations._lsfg_config_path = original
-
-    def test_lsfg_refuses_to_overwrite_unparseable_config(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "conf.toml"
-            original_text = "this is not valid toml = ["
-            target.write_text(original_text)
-            original = integrations._lsfg_config_path
-            integrations._lsfg_config_path = lambda: str(target)
-            try:
-                result = integrations.write_lsfg_profile("123", "Game", {"multiplier": 2})
-                self.assertFalse(result["ok"])
-                self.assertEqual(target.read_text(), original_text)
-            finally:
-                integrations._lsfg_config_path = original
 
 
 class TdpLimitsTest(unittest.TestCase):

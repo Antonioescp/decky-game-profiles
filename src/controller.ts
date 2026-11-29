@@ -19,13 +19,20 @@ const saveData = callable<[ProfilesData], ProfilesData>("save_data");
 const getState = callable<[], ModeState>("get_state");
 const getTdpLimits = callable<[], { min: number; max: number; device?: string }>("get_tdp_limits");
 const applyFsrBackend = callable<[{ enabled: boolean; sharpness: number }], any>("apply_fsr");
-const writeTdpBackend = callable<[string, number], any>("write_tdp");
-const writeLsfgBackend = callable<[string, string, any], any>("write_lsfg");
-const resetLsfgBackend = callable<[string], any>("reset_lsfg");
-const callPluginMethod = callable<[pluginName: string, method: string, ...args: any[]], any>(
-  "loader/call_plugin_method",
-);
-const getPlugins = callable<[], Array<{ name: string }>>("loader/get_plugins");
+const writeTdpBackend = callable<[string, number, boolean], any>("write_tdp");
+
+// `callable()` from @decky/api is bound to THIS plugin: a route like
+// "loader/call_plugin_method" would be looked up as a method of our own
+// backend. Loader routes and other plugins' methods go through the loader's
+// websocket router instead, which spreads the arguments after the method name.
+function deckyBackend(): { call: (route: string, ...args: any[]) => Promise<any> } {
+  const backend = (window as any).DeckyBackend;
+  if (!backend?.call) throw new Error("DeckyBackend no disponible");
+  return backend;
+}
+const callPluginMethod = (pluginName: string, method: string, ...args: any[]) =>
+  deckyBackend().call("loader/call_plugin_method", pluginName, method, ...args);
+const getPlugins = (): Promise<Array<{ name: string }>> => deckyBackend().call("loader/get_plugins");
 const backendLog = callable<[string, string], void>("log");
 
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
@@ -249,36 +256,19 @@ class Controller {
     try {
       // 1. TDP: prefer SimpleDeckyTDP's RPC, fall back to its settings file.
       try {
-        notes.push(await this.applyTdp(appid, profile.tdp));
+        notes.push(await this.applyTdp(appid, profile.tdp, mode.ac));
       } catch (error) {
         notes.push(`TDP error: ${error}`);
       }
 
-      // 2. Lossless Scaling: enable/disable this game's lsfg-vk profile.
-      if (appid !== "default") {
-        try {
-          if (profile.lsfg.enabled) {
-            const payload = {
-              multiplier: profile.lsfg.multiplier,
-              flow_scale: profile.lsfg.flowScale,
-              performance_mode: false,
-              pacing_mode: "vsync",
-              override_present_mode: true,
-              preserve_swapchain_image_count: false,
-            };
-            const called = await this.callOther(["lsfg", "lossless"], "update_game_config", appid, this.currentGameName(), payload);
-            if (!called.ok) {
-              await writeLsfgBackend(appid, this.currentGameName(), payload);
-            }
-            notes.push(`LSFG x${profile.lsfg.multiplier}`);
-          } else {
-            const called = await this.callOther(["lsfg", "lossless"], "reset_game_config", appid);
-            if (!called.ok) await resetLsfgBackend(appid);
-            notes.push("LSFG off");
-          }
-        } catch (error) {
-          notes.push(`LSFG error: ${error}`);
-        }
+      // 2. Lossless Scaling through decky-lsfg-vk (0.12+). Its config is a
+      //    set of named profiles; only the current one is used by the
+      //    `~/lsfg %command%` launch wrapper, so the running game's settings
+      //    are written there. Multiplier 1 means frame generation off.
+      try {
+        notes.push(await this.applyLsfg(profile));
+      } catch (error) {
+        notes.push(`LSFG error: ${error}`);
       }
 
       // 3. Steam FSR filter (gamescope atoms). Only for profiles that also lower
@@ -332,41 +322,70 @@ class Controller {
     }
   }
 
-  private async applyTdp(appid: string, tdp: number): Promise<string> {
+  private async applyTdp(appid: string, tdp: number, ac: boolean): Promise<string> {
     const { min, max } = this.state.tdpLimits;
     const safeTdp = Math.min(max, Math.max(min, Math.round(tdp)));
     const limited = safeTdp !== tdp ? ` (límite ${max}W)` : "";
+    const done = (extra = "") => `TDP ${safeTdp}W${limited}${extra}`;
 
-    // SimpleDeckyTDP runs as root, so writing its settings file directly may
-    // fail on device. Its public RPC is the primary path; the file writer is
-    // the fallback when the plugin is not installed or lacks these methods.
+    // SimpleDeckyTDP re-applies the profile of its active game id every poll
+    // (15 s by default), so the TDP must land in the key it polls: with its
+    // "AC power profiles" option on and the device on AC that is
+    // `<appid>-ac-power`. persist_tdp merges that one key and applies it now.
     const settings = await this.callOther(["tdp"], "get_settings");
-    if (settings.ok && settings.result && typeof settings.result === "object") {
-      const current = (settings.result as any).tdpProfiles;
-      const profiles: Record<string, any> = current && typeof current === "object" ? { ...current } : {};
-      for (const key of [appid, `${appid}-ac-power`]) {
-        const profile = profiles[key];
-        profiles[key] = { ...(profile && typeof profile === "object" ? profile : {}), tdp: safeTdp };
+    const remote = settings.ok && settings.result && typeof settings.result === "object" ? (settings.result as any) : null;
+    if (remote) {
+      const advanced = remote.advanced && typeof remote.advanced === "object" ? remote.advanced : {};
+      const acProfiles = ac && Boolean(advanced.acPowerProfiles);
+      const profileId = acProfiles ? `${appid}-ac-power` : appid;
+      const forcedMax = acProfiles && Boolean(advanced.maxTdpOnAcPower) ? " (SimpleDeckyTDP fuerza el máximo en AC)" : "";
+
+      if (remote.enableTdpProfiles !== true) {
+        await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
       }
-      const savedProfiles = await this.callOther(["tdp"], "set_setting", "tdpProfiles", profiles);
-      const savedEnabled = await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
-      if (savedProfiles.ok && savedEnabled.ok) {
+      const persisted = await this.callOther(["tdp"], "persist_tdp", safeTdp, profileId);
+      if (persisted.ok) {
         const check = await this.callOther(["tdp"], "get_settings");
-        const data = check.ok && check.result && typeof check.result === "object" ? (check.result as any) : null;
-        const verified = data?.tdpProfiles?.[appid]?.tdp === safeTdp && data?.enableTdpProfiles === true;
-        if (verified) {
-          const polled = await this.callOther(["tdp"], "poll_tdp", appid);
-          return polled.ok ? `TDP ${safeTdp}W${limited}` : `TDP ${safeTdp}W${limited} (sin repoll)`;
-        }
+        if ((check.result as any)?.tdpProfiles?.[profileId]?.tdp === safeTdp) return done(forcedMax);
+        this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId}`, "warning");
       }
     }
 
-    const written = await writeTdpBackend(appid, safeTdp);
+    // Fallback: write SimpleDeckyTDP's settings file; its poll picks it up.
+    const written = await writeTdpBackend(appid, safeTdp, ac);
     if (!written?.ok) {
-      return `TDP error: ${written?.error || "desconocido"}`;
+      return `TDP error: ${written?.error || "SimpleDeckyTDP no responde"}`;
     }
-    const polled = await this.callOther(["tdp"], "poll_tdp", appid);
-    return polled.ok ? `TDP ${safeTdp}W${limited}` : `TDP ${safeTdp}W${limited} (sin repoll)`;
+    const polled = await this.callOther(["tdp"], "poll_tdp", String(written.gameId || appid));
+    return polled.ok ? done() : done(" (se aplicará en el próximo sondeo)");
+  }
+
+  private async applyLsfg(profile: Profile): Promise<string> {
+    const current = await this.callOther(["lsfg", "lossless"], "get_lsfg_config");
+    const config = (current.result as any)?.config;
+    if (!current.ok || !(current.result as any)?.success || !config || typeof config !== "object") {
+      return "LSFG: decky-lsfg-vk no responde";
+    }
+
+    const multiplier = profile.lsfg.enabled ? Math.max(2, Math.round(profile.lsfg.multiplier)) : 1;
+    const flowScale = Math.min(1, Math.max(0.25, Number(profile.lsfg.flowScale) || 1));
+    const label = profile.lsfg.enabled ? `LSFG x${multiplier}` : "LSFG off";
+    if (config.multiplier === multiplier && (!profile.lsfg.enabled || config.flow_scale === flowScale)) {
+      return label;
+    }
+
+    // update_profile_config replaces the whole profile with schema defaults
+    // for missing keys, so send the full current config with only our fields.
+    const next = { ...config, multiplier, ...(profile.lsfg.enabled ? { flow_scale: flowScale } : {}) };
+    const profiles = await this.callOther(["lsfg", "lossless"], "get_profiles");
+    const currentProfile = (profiles.result as any)?.current_profile;
+    const saved = currentProfile
+      ? await this.callOther(["lsfg", "lossless"], "update_profile_config", currentProfile, next)
+      : await this.callOther(["lsfg", "lossless"], "update_lsfg_config", next);
+    if (!saved.ok || !(saved.result as any)?.success) {
+      return `LSFG error: ${(saved.result as any)?.error || "no se pudo guardar"}`;
+    }
+    return label;
   }
 
   // ---- mutations -----------------------------------------------------
