@@ -267,7 +267,8 @@ function Group({
 }
 
 function NoteChip({ note }: { note: ApplyNote }) {
-  const color = note.ok === false ? "#ff6b6b" : note.ok === null ? "#9aa4b1" : "#59bf40";
+  const color =
+    note.ok === false ? "#ff6b6b" : note.ok === null ? "#9aa4b1" : note.off ? "#ffc107" : "#59bf40";
   return (
     <span
       style={{

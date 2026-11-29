@@ -53,11 +53,13 @@ const resetBatteryStats = callable<[string | null], boolean>("reset_battery_stat
 type ApplyReason = "load" | "mode" | "game" | "manual" | "settings";
 
 // Result fragments are plain strings ("TDP 12W", "LSFG error: …"); the UI
-// shows each as a chip, red when that step failed.
+// shows each as a chip, red when that step failed, yellow when it left the
+// feature off.
 function toNote(text: string): ApplyNote {
   const failed = /error|no responde|no disponible|falló/i.test(text);
   const neutral = /sin cambios/i.test(text);
-  return { text, ok: failed ? false : neutral ? null : true };
+  const off = !failed && /\boff\b/i.test(text);
+  return { text, ok: failed ? false : neutral ? null : true, off };
 }
 
 // The decky-lsfg-vk launch wrapper, e.g. "~/lsfg %command%".

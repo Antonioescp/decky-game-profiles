@@ -96,6 +96,8 @@ export interface ModeState {
 export interface ApplyNote {
   text: string;
   ok: boolean | null;
+  /** The step applied fine but left the feature turned off ("FSR off"). */
+  off?: boolean;
 }
 
 export interface ApplyResult {
