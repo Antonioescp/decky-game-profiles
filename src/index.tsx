@@ -11,7 +11,7 @@ import {
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { FaBatteryHalf, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
+import { FaBatteryHalf, FaExclamationTriangle, FaGamepad, FaPlug, FaTv } from "react-icons/fa";
 import { controller } from "./controller";
 import { MODE_LABELS, MODES, type ApplyNote, type Mode, type Profile, type ProfilesData } from "./types";
 
@@ -83,6 +83,55 @@ function NoteChip({ note }: { note: ApplyNote }) {
   );
 }
 
+/** Shown when a profile with LSFG on cannot work for the running game. */
+function LsfgWarning() {
+  const state = useController();
+  const [fixing, setFixing] = useState(false);
+  const check = state.lsfgCheck;
+  if (!check?.problem || check.appid !== (state.gameId || "default")) return null;
+  return (
+    <>
+      <PanelSectionRow>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            padding: 8,
+            margin: "4px 0",
+            borderRadius: 4,
+            fontSize: 12,
+            lineHeight: 1.4,
+            background: "rgba(255, 193, 7, 0.12)",
+            border: "1px solid rgba(255, 193, 7, 0.5)",
+            color: "#ffd54f",
+          }}
+        >
+          <FaExclamationTriangle style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>LSFG no funcionará: {check.problem}</div>
+        </div>
+      </PanelSectionRow>
+      {check.fixable && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={fixing}
+            onClick={async () => {
+              setFixing(true);
+              try {
+                await controller.fixLsfgLaunchOptions();
+              } finally {
+                setFixing(false);
+              }
+            }}
+          >
+            Añadir ~/lsfg a las opciones de lanzamiento
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   return (
@@ -111,6 +160,7 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
           )}
         </div>
       </PanelSectionRow>
+      {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgWarning />}
     </PanelSection>
   );
 }
@@ -291,11 +341,15 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           label="Lossless Scaling (LSFG)"
           description="Requiere ~/lsfg %command% en las opciones de lanzamiento del juego."
           checked={profile.lsfg.enabled}
-          onChange={(enabled) => patch({ lsfg: { ...profile.lsfg, enabled } })}
+          onChange={(enabled) => {
+            patch({ lsfg: { ...profile.lsfg, enabled } });
+            if (enabled) controller.refreshLsfgCheck();
+          }}
         />
       </PanelSectionRow>
       {profile.lsfg.enabled && (
         <>
+          {!isActive && <LsfgWarning />}
           <PanelSectionRow>
             <DropdownItem
               label="Multiplicador"

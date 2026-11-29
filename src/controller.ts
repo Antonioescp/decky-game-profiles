@@ -10,6 +10,7 @@ import type {
   GameEntry,
   Mode,
   ApplyNote,
+  LsfgCheck,
   ModeState,
   Profile,
   ProfilesData,
@@ -47,6 +48,45 @@ function toNote(text: string): ApplyNote {
   return { text, ok: failed ? false : neutral ? null : true };
 }
 
+// The decky-lsfg-vk launch wrapper, e.g. "~/lsfg %command%".
+const LSFG_WRAPPER = "~/lsfg";
+const LSFG_LAUNCH_RE = /(^|\s)(~|\/home\/[^/\s]+)\/lsfg\s+(.*\s)?%command%/;
+
+/** Steam launch options of `appid`, or null when Steam does not answer. */
+function readLaunchOptions(appid: string): Promise<string | null> {
+  const id = Number(appid);
+  const cached = (window as any).appDetailsStore?.GetAppDetails?.(id);
+  if (cached && typeof cached.strLaunchOptions === "string") return Promise.resolve(cached.strLaunchOptions);
+  return new Promise((resolve) => {
+    let done = false;
+    let registration: any = null;
+    const finish = (value: string | null) => {
+      if (done) return;
+      done = true;
+      // The callback can fire before RegisterForAppDetails returns.
+      setTimeout(() => registration?.unregister?.(), 0);
+      resolve(value);
+    };
+    setTimeout(() => finish(null), 3000);
+    try {
+      registration = (SteamClient as any).Apps.RegisterForAppDetails(id, (details: any) =>
+        finish(typeof details?.strLaunchOptions === "string" ? details.strLaunchOptions : null),
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/** Insert the lsfg wrapper in front of %command%, keeping any other options. */
+function withLsfgWrapper(options: string): string {
+  const trimmed = options.trim();
+  if (!trimmed) return `${LSFG_WRAPPER} %command%`;
+  if (trimmed.includes("%command%")) return trimmed.replace("%command%", `${LSFG_WRAPPER} %command%`);
+  // Without %command% Steam appends the options as game arguments.
+  return `${LSFG_WRAPPER} %command% ${trimmed}`;
+}
+
 function makeId() {
   return `profile-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
 }
@@ -60,6 +100,7 @@ class Controller {
     activeProfileId: null,
     lastResult: "Cargando…",
     lastNotes: [],
+    lsfgCheck: null,
     busy: false,
     tdpLimits: { min: 4, max: 40 },
   };
@@ -96,7 +137,10 @@ class Controller {
     try {
       const registration = (SteamClient as any)?.GameSessions?.RegisterForAppLifetimeNotifications?.(
         (notification: any) => {
-          if (notification?.bRunning) this.requestApply("game");
+          if (notification?.bRunning) {
+            this.requestApply("game");
+            this.refreshLsfgCheck();
+          }
         },
       );
       if (registration?.unregister) this.cleanups.push(() => registration.unregister());
@@ -109,6 +153,7 @@ class Controller {
       this.set({ data, mode, gameId: this.currentGameId(), gameName: this.currentGameName() });
       await this.refreshTdpLimits();
       this.requestApply("load");
+      this.refreshLsfgCheck();
     } catch (error) {
       this.set({ lastResult: `Error al cargar: ${error}` });
     }
@@ -119,6 +164,7 @@ class Controller {
       if (id !== this.state.gameId) {
         this.set({ gameId: id, gameName: this.currentGameName() });
         this.requestApply("game");
+        this.refreshLsfgCheck();
       }
     }, 2000);
   }
@@ -369,6 +415,64 @@ class Controller {
     }
     const polled = await this.callOther(["tdp"], "poll_tdp", String(written.gameId || appid));
     return polled.ok ? done() : done(" (se aplicará en el próximo sondeo)");
+  }
+
+  /**
+   * Check that Lossless Scaling can work for the running game: decky-lsfg-vk
+   * answers, lsfg-vk and Lossless.dll are installed, and the game launches
+   * through the `~/lsfg` wrapper. Never throws.
+   */
+  async refreshLsfgCheck(): Promise<LsfgCheck> {
+    const appid = this.currentGameId();
+    const result = (problem: string | null, fixable = false): LsfgCheck => {
+      const check = { appid, problem, fixable };
+      if (this.currentGameId() === appid) this.set({ lsfgCheck: check });
+      return check;
+    };
+    try {
+      const installed = await this.callOther(["lsfg", "lossless"], "check_lsfg_vk_installed");
+      if (!installed.ok) return result("decky-lsfg-vk no está instalado o no responde.");
+      if (!(installed.result as any)?.installed) {
+        return result("lsfg-vk no está instalado. Instálalo desde el plugin Decky LSFG-VK.");
+      }
+      const dll = await this.callOther(["lsfg", "lossless"], "check_lossless_scaling_dll");
+      if (dll.ok && !(dll.result as any)?.detected) {
+        return result("No se encuentra Lossless.dll. Instala Lossless Scaling desde Steam.");
+      }
+      if (appid === "default") return result(null);
+      const options = await readLaunchOptions(appid);
+      if (options === null) return result(null); // unknown: do not warn
+      if (!LSFG_LAUNCH_RE.test(options)) {
+        return result("Este juego no tiene ~/lsfg %command% en sus opciones de lanzamiento.", true);
+      }
+      return result(null);
+    } catch (error) {
+      this.log(`lsfg check failed: ${error}`, "warning");
+      return result(null);
+    }
+  }
+
+  /** Add the lsfg wrapper to the running game's launch options. */
+  async fixLsfgLaunchOptions(): Promise<boolean> {
+    const appid = this.currentGameId();
+    if (appid === "default") return false;
+    const options = await readLaunchOptions(appid);
+    if (options === null) {
+      toaster.toast({ title: "Game Profiles", body: "No se pudieron leer las opciones de lanzamiento" });
+      return false;
+    }
+    try {
+      (SteamClient as any).Apps.SetAppLaunchOptions(Number(appid), withLsfgWrapper(options));
+    } catch (error) {
+      this.log(`could not set launch options: ${error}`, "error");
+      toaster.toast({ title: "Game Profiles", body: "No se pudieron guardar las opciones de lanzamiento" });
+      return false;
+    }
+    // Steam updates appDetailsStore asynchronously.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await this.refreshLsfgCheck();
+    toaster.toast({ title: "Game Profiles", body: "Opción añadida. Reinicia el juego para activar LSFG." });
+    return true;
   }
 
   private async applyLsfg(profile: Profile): Promise<string> {

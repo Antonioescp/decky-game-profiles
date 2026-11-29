@@ -78,4 +78,16 @@ export interface ControllerState {
   lastNotes: ApplyNote[];
   busy: boolean;
   tdpLimits: TdpLimits;
+  lsfgCheck: LsfgCheck | null;
+}
+
+/**
+ * Whether Lossless Scaling can work for the running game. `problem` is null
+ * when everything is in place; `fixable` means the launch option is missing
+ * and the plugin can add it.
+ */
+export interface LsfgCheck {
+  appid: string;
+  problem: string | null;
+  fixable: boolean;
 }
