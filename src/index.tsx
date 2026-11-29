@@ -1167,23 +1167,28 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const battery = summary?.battery;
   if (!summary || !battery) {
     return (
-      <Section id="battery" title="Batería" defaultOpen={false}>
+      <Section id="battery" title="Consumo del sistema" defaultOpen={false}>
         <PanelSectionRow>
-          <div style={hint}>{summary ? "No se encontró batería." : "Leyendo batería…"}</div>
+          <div style={hint}>{summary ? "No se encontró ningún sensor de consumo." : "Leyendo consumo…"}</div>
         </PanelSectionRow>
       </Section>
     );
   }
 
   const discharging = battery.status === "Discharging";
-  const session = summary.session && summary.session.appid === appid ? summary.session : null;
+  // Battery draw is the whole system; on external power only the APU is measurable.
+  const source = battery.source;
+  const onApu = source === "apu";
+  const session =
+    summary.session && summary.session.appid === appid && summary.session.source === source ? summary.session : null;
   const sessionWatts = session ? averageWatts(session) : 0;
   // Remaining time from the session average once it is meaningful, else live draw.
-  const drawForEstimate = session && session.seconds >= 120 ? sessionWatts : battery.power_w || 0;
+  const drawForEstimate = session && session.seconds >= 120 ? sessionWatts : battery.system_w || 0;
   const remaining =
     discharging && battery.energy_wh && drawForEstimate > 0 ? (battery.energy_wh / drawForEstimate) * 3600 : null;
+  // Compare like with like: entries measured the same way as right now.
   const entries = summary.entries
-    .filter((entry) => entry.seconds >= 60)
+    .filter((entry) => entry.seconds >= 60 && entry.source === (source || "battery"))
     .sort((a, b) => averageWatts(a) - averageWatts(b));
   const maxWatts = Math.max(0, ...entries.map(averageWatts));
   const where = appid === "default" ? "fuera de juego" : state.gameName || appid;
@@ -1206,13 +1211,14 @@ function BatterySection({ data }: { data: ProfilesData }) {
     );
 
   return (
-    <Section id="battery" title="Batería" defaultOpen={false}>
+    <Section id="battery" title="Consumo del sistema" defaultOpen={false}>
       {/* 1. Now: three tiles, then what the current session averages. */}
       <PanelSectionRow>
         <div style={{ display: "flex", gap: 6 }}>
           <StatTile
             label="Consumo"
-            value={discharging && battery.power_w !== null ? `${battery.power_w.toFixed(1)} W` : "—"}
+            value={battery.system_w !== null ? `${battery.system_w.toFixed(1)} W` : "—"}
+            sub={source ? (onApu ? "solo APU" : "sistema") : undefined}
           />
           <StatTile label="Restante" value={remaining !== null ? formatDuration(remaining) : "—"} />
           <StatTile label="Carga" value={battery.capacity !== null ? `${battery.capacity} %` : "—"} />
@@ -1220,8 +1226,13 @@ function BatterySection({ data }: { data: ProfilesData }) {
       </PanelSectionRow>
       <PanelSectionRow>
         <div style={{ ...hint, paddingTop: 4 }}>
-          {!discharging
-            ? "Conectado a la corriente: no se registra consumo."
+          {onApu && (
+            <div style={{ paddingBottom: 2 }}>
+              Con cargador solo se puede medir el APU (CPU + GPU); pantalla y resto no se incluyen.
+            </div>
+          )}
+          {!source
+            ? "Con cargador y sin sensor del APU: no se puede medir el consumo."
             : session && session.seconds > 0
               ? `Sesión con ${session.profile}: ${sessionWatts.toFixed(1)} W de media en ${formatDuration(session.seconds)}`
               : "Midiendo… (una muestra cada 10 s)"}
@@ -1229,7 +1240,7 @@ function BatterySection({ data }: { data: ProfilesData }) {
       </PanelSectionRow>
 
       {/* 2. Over time. */}
-      <Group id="battery.chart" title="Descarga">
+      <Group id="battery.chart" title="Historial">
         <PanelSectionRow>
           <RangeSelector value={chartSeconds} onChange={(seconds) => controller.setChartSeconds(seconds)} />
         </PanelSectionRow>
@@ -1241,20 +1252,25 @@ function BatterySection({ data }: { data: ProfilesData }) {
       </Group>
 
       {/* 3. Compare profiles for this game, lowest draw first. */}
-      <Group id="battery.compare" title="Comparar perfiles">
+      <Group
+        id="battery.compare"
+        title={onApu ? "Comparar perfiles · cargador (APU)" : "Comparar perfiles · batería"}
+      >
         {entries.length ? (
           entries.map((entry) => (
             <BatteryRow
               key={entry.profileId}
               entry={entry}
-              fullWh={battery.full_wh}
+              fullWh={onApu ? null : battery.full_wh}
               active={entry.profileId === state.activeProfileId}
               maxWatts={maxWatts}
             />
           ))
         ) : (
           <PanelSectionRow>
-            <div style={hint}>Juega al menos un minuto en batería con un perfil para verlo aquí.</div>
+            <div style={hint}>
+              Juega al menos un minuto {onApu ? "con cargador" : "en batería"} con un perfil para verlo aquí.
+            </div>
           </PanelSectionRow>
         )}
       </Group>
@@ -1346,8 +1362,8 @@ function Content() {
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
-            label="Registrar consumo de batería"
-            description="Mide el consumo en batería por juego y perfil para compararlos."
+            label="Registrar consumo"
+            description="Mide el consumo por juego y perfil, en batería y con cargador, para compararlos."
             checked={state.data.settings.batteryLog}
             onChange={(enabled) => controller.setBatteryLog(enabled)}
           />

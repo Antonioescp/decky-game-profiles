@@ -267,7 +267,8 @@ class BatteryTests(unittest.TestCase):
     def test_integrates_only_while_discharging(self):
         readings = []
         clock = [1000.0]
-        logger = battery.BatteryLogger(reader=lambda: readings[-1], clock=lambda: clock[0])
+        apu = [None]
+        logger = battery.BatteryLogger(reader=lambda: readings[-1], clock=lambda: clock[0], apu_reader=lambda: apu[0])
         logger.set_context("123", "Game", "p1", "Perfil 1")
         for power in (10.0, 20.0):
             readings.append({"status": "Discharging", "capacity": 80, "power_w": power,
@@ -278,7 +279,7 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(entry["seconds"], 10)
         self.assertAlmostEqual(entry["energyWh"], 15 * 10 / 3600)
 
-        # Charging and long gaps (suspend) add nothing.
+        # Charging without an APU reading and long gaps (suspend) add nothing.
         readings.append({"status": "Charging", "capacity": 80, "power_w": 30.0, "energy_wh": 40.0, "full_wh": 50.0})
         logger.sample()
         clock[0] += 10
@@ -298,13 +299,41 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(len(summary["entries"]), 2)
         self.assertEqual(summary["session"]["profileId"], "p2")
 
+        # On external power the APU's draw goes to a separate entry.
+        apu[0] = 8.0
+        readings.append({"status": "Charging", "capacity": 80, "power_w": 30.0, "energy_wh": 40.0, "full_wh": 50.0})
+        logger.sample()
+        self.assertEqual(logger.history[-1]["power"], 8.0)
+        self.assertEqual(logger.history[-1]["source"], "apu")
+        self.assertEqual(logger.summary("123")["session"]["source"], "apu")
+        clock[0] += 10
+        logger.sample()
+        entry = logger.stats["entries"]["123|p2|apu"]
+        self.assertEqual((entry["seconds"], entry["source"]), (10, "apu"))
+        self.assertAlmostEqual(entry["energyWh"], 8 * 10 / 3600)
+        self.assertEqual(logger.stats["entries"]["123|p2"]["seconds"], 10)
+        summary = logger.summary("123")
+        self.assertEqual((summary["battery"]["system_w"], summary["battery"]["source"]), (8.0, "apu"))
+        self.assertEqual(len(summary["entries"]), 3)
+
         logger.reset("123")
         self.assertEqual(logger.summary("123")["entries"], [])
+
+    def test_read_apu_power(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, files in (("hwmon0", {"name": "BAT0", "power1_input": "37000000"}),
+                                ("hwmon1", {"name": "amdgpu", "power1_input": "12280000"})):
+                path = Path(directory) / name
+                path.mkdir()
+                for file, value in files.items():
+                    (path / file).write_text(value)
+            self.assertAlmostEqual(battery.read_apu_power(f"{directory}/hwmon*"), 12.28)
+            self.assertIsNone(battery.read_apu_power(f"{directory}/none*"))
 
     def test_history_downsamples_and_keeps_profile_switches(self):
         clock = [10_000.0]
         reading = {"status": "Discharging", "capacity": 90, "power_w": 15.0, "energy_wh": 40.0, "full_wh": 50.0}
-        logger = battery.BatteryLogger(reader=lambda: reading, clock=lambda: clock[0])
+        logger = battery.BatteryLogger(reader=lambda: reading, clock=lambda: clock[0], apu_reader=lambda: None)
         logger.history.clear()
         logger.set_context("1", "G", "a", "A")
         for index in range(300):
@@ -316,7 +345,7 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(len(points), 50)
         self.assertEqual(points[0]["profileId"], "a")
         self.assertEqual(points[-1]["profileId"], "b")
-        # Charging samples carry no drain.
+        # Charging samples without an APU reading carry no draw.
         reading = {**reading, "status": "Charging"}
         logger.sample()
         self.assertIsNone(logger.history[-1]["power"])

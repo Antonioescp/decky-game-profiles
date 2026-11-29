@@ -1,9 +1,15 @@
-"""Battery drain logging per game and profile.
+"""System power logging per game and profile.
 
-While the device is discharging, power draw is sampled every few seconds and
-integrated into energy used, keyed by (game, profile). That answers "how long
-does this game last on battery with this profile" without having to drain
-the battery in one sitting: any time spent on a profile adds to its average.
+Power draw is sampled every few seconds and integrated into energy used,
+keyed by (game, profile, source). That answers "how much does this game draw
+with this profile" without having to drain the battery in one sitting: any
+time spent on a profile adds to its average.
+
+Two sources, never mixed:
+- "battery": while discharging, the battery's draw (the whole system).
+- "apu": on external power the battery reports charge power instead, and no
+  sensor sees the whole system; the APU's package power (amdgpu PPT, CPU +
+  GPU) is used. It leaves out screen, Wi-Fi, etc.
 
 Two files live in the plugin settings directory:
 - battery_stats.json: the aggregates the UI shows.
@@ -28,6 +34,7 @@ MAX_LOG_BYTES = 5 * 1024 * 1024
 # Write the stats file every N samples; context changes always flush.
 FLUSH_EVERY = 6
 POWER_SUPPLY_GLOB = "/sys/class/power_supply/*"
+HWMON_GLOB = "/sys/class/hwmon/hwmon*"
 # In-memory history for the chart: 3 h at one sample every 10 s.
 HISTORY_SECONDS = 3 * 3600
 HISTORY_POINTS = 120  # max points returned to the UI per series
@@ -98,12 +105,31 @@ def read_battery(root_glob=POWER_SUPPLY_GLOB):
     return None
 
 
-def _empty_entry(context):
+def read_apu_power(root_glob=HWMON_GLOB):
+    """APU package power in W from amdgpu's hwmon, or None."""
+    for hwmon in sorted(glob.glob(root_glob)):
+        if _read_str(os.path.join(hwmon, "name")) != "amdgpu":
+            continue
+        for name in ("power1_input", "power1_average"):
+            value = _read_int(os.path.join(hwmon, name))
+            if value is not None and value > 0:
+                return value / 1e6
+    return None
+
+
+def entry_key(appid, profile_id, source):
+    # Battery keys keep the original format so existing stats stay valid.
+    key = f"{appid}|{profile_id}"
+    return key if source == "battery" else f"{key}|{source}"
+
+
+def _empty_entry(context, source):
     return {
         "appid": context["appid"],
         "game": context["game"],
         "profileId": context["profileId"],
         "profile": context["profile"],
+        "source": source,
         "seconds": 0.0,
         "energyWh": 0.0,
         "lastAt": None,
@@ -111,14 +137,15 @@ def _empty_entry(context):
 
 
 class BatteryLogger:
-    """Accumulates discharge energy per (appid, profileId). Thread-safe."""
+    """Accumulates energy per (appid, profileId, source). Thread-safe."""
 
-    def __init__(self, reader=read_battery, clock=time.time):
+    def __init__(self, reader=read_battery, clock=time.time, apu_reader=read_apu_power):
         self._reader = reader
+        self._apu_reader = apu_reader
         self._clock = clock
         self._lock = threading.Lock()
         self._context = None
-        self._last = None  # (time, power_w) of the previous discharging sample
+        self._last = None  # (time, power_w, source) of the previous sample
         self._session = None
         self._pending = 0
         self.enabled = True
@@ -157,6 +184,7 @@ class BatteryLogger:
                     "capacity": int(row["capacity"]) if row.get("capacity") else None,
                     "power": float(row["power_w"]) if row.get("power_w") else None,
                     "charging": row.get("status") != "Discharging",
+                    "source": "battery",
                     "profileId": row.get("profile_id", ""),
                     "profile": row.get("profile", ""),
                 })
@@ -219,42 +247,65 @@ class BatteryLogger:
             self._last = None  # do not attribute the gap to the new context
             self._session = {"appid": context["appid"], "profileId": context["profileId"],
                              "profile": context["profile"], "startedAt": self._clock(),
-                             "seconds": 0.0, "energyWh": 0.0}
+                             "source": None, "seconds": 0.0, "energyWh": 0.0}
             if self._pending:
                 self._flush()
 
     # ---- sampling -----------------------------------------------------------
 
-    def sample(self):
-        """Take one sample; returns the battery snapshot (or None)."""
+    def _snapshot(self):
+        """Battery snapshot plus the system draw and where it comes from."""
         snapshot = self._reader()
+        apu = self._apu_reader()
+        if snapshot is None:
+            if apu is None:
+                return None
+            snapshot = {"status": "Unknown", "capacity": None, "power_w": None, "energy_wh": None, "full_wh": None}
+        discharging = snapshot["status"] == "Discharging" and snapshot["power_w"] is not None
+        # The battery's draw while charging is charge power, not consumption.
+        if discharging:
+            system, source = snapshot["power_w"], "battery"
+        elif apu is not None:
+            system, source = apu, "apu"
+        else:
+            system, source = None, None
+        return {**snapshot, "apu_w": apu, "system_w": system, "source": source}
+
+    def sample(self):
+        """Take one sample; returns the snapshot (or None)."""
+        snapshot = self._snapshot()
         now = self._clock()
         with self._lock:
             if not snapshot or not self.enabled or not self._context:
                 self._last = None
                 return snapshot
-            discharging = snapshot["status"] == "Discharging" and snapshot["power_w"] is not None
+            source = snapshot["source"]
+            power = snapshot["system_w"]
             self.history.append({
                 "t": now,
                 "capacity": snapshot["capacity"],
-                # Draw while charging is not battery drain: leave it out.
-                "power": snapshot["power_w"] if discharging else None,
-                "charging": not discharging,
+                "power": power,
+                "charging": snapshot["status"] != "Discharging",
+                "source": source,
                 "profileId": self._context["profileId"],
                 "profile": self._context["profile"],
             })
-            if not discharging:
+            if power is None:
                 self._last = None
                 return snapshot
-            self._append_csv(now, snapshot)
-            if self._last is not None:
+            if source == "battery":
+                self._append_csv(now, snapshot)
+            if self._session and self._session.get("source") != source:
+                # A session average only makes sense for one source.
+                self._session.update({"startedAt": now, "source": source, "seconds": 0.0, "energyWh": 0.0})
+            if self._last is not None and self._last[2] == source:
                 elapsed = now - self._last[0]
                 if 0 < elapsed <= MAX_GAP_S:
                     # Trapezoid between the two samples.
-                    energy = (self._last[1] + snapshot["power_w"]) / 2 * elapsed / 3600
-                    key = f"{self._context['appid']}|{self._context['profileId']}"
-                    entry = self.stats["entries"].get(key) or _empty_entry(self._context)
-                    entry.update({"game": self._context["game"], "profile": self._context["profile"]})
+                    energy = (self._last[1] + power) / 2 * elapsed / 3600
+                    key = entry_key(self._context["appid"], self._context["profileId"], source)
+                    entry = self.stats["entries"].get(key) or _empty_entry(self._context, source)
+                    entry.update({"game": self._context["game"], "profile": self._context["profile"], "source": source})
                     entry["seconds"] += elapsed
                     entry["energyWh"] += energy
                     entry["lastAt"] = now
@@ -265,7 +316,7 @@ class BatteryLogger:
                     self._pending += 1
                     if self._pending >= FLUSH_EVERY:
                         self._flush()
-            self._last = (now, snapshot["power_w"])
+            self._last = (now, power, source)
             return snapshot
 
     def flush(self):
@@ -277,11 +328,11 @@ class BatteryLogger:
 
     def summary(self, appid=None):
         """Live reading, current session and the entries for `appid`."""
-        snapshot = self._reader()
+        snapshot = self._snapshot()
         with self._lock:
             appid = str(appid) if appid is not None else (self._context or {}).get("appid")
             entries = [
-                dict(entry) for entry in self.stats["entries"].values()
+                {"source": "battery", **entry} for entry in self.stats["entries"].values()
                 if appid is None or entry.get("appid") == appid
             ]
             session = dict(self._session) if self._session else None
@@ -308,7 +359,9 @@ class BatteryLogger:
         buckets = []
         for index in range(max_points):
             chunk = points[int(index * size):int((index + 1) * size)] or [points[-1]]
-            powers = [p["power"] for p in chunk if p["power"] is not None]
+            # Average only the samples of the bucket's last source.
+            source = chunk[-1].get("source")
+            powers = [p["power"] for p in chunk if p["power"] is not None and p.get("source") == source]
             capacities = [p["capacity"] for p in chunk if p["capacity"] is not None]
             last = chunk[-1]
             buckets.append({
@@ -316,6 +369,7 @@ class BatteryLogger:
                 "capacity": round(sum(capacities) / len(capacities)) if capacities else None,
                 "power": sum(powers) / len(powers) if powers else None,
                 "charging": all(p["charging"] for p in chunk),
+                "source": source,
                 "profileId": last["profileId"],
                 "profile": last["profile"],
             })

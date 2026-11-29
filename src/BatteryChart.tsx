@@ -2,7 +2,8 @@
  * Battery charts for the quick access panel: battery % and power draw as two
  * stacked single-series line charts sharing one time axis (never one chart
  * with two y-scales). Profile switches are dashed vertical markers labelled
- * with the new profile; charging stretches break the draw line.
+ * with the new profile. The draw line is solid on battery (whole system) and
+ * dashed on external power (APU only); the two never join.
  */
 import type { BatteryPoint } from "./types";
 
@@ -28,6 +29,8 @@ type Series = {
   axis: (value: number) => string;
   /** y domain from the visible values. */
   domain: (values: number[]) => [number, number];
+  /** Draw battery and APU stretches as separate (solid / dashed) lines. */
+  split?: boolean;
 };
 
 function scaleX(t: number, start: number, end: number) {
@@ -35,13 +38,21 @@ function scaleX(t: number, start: number, end: number) {
   return PAD_LEFT + ((t - start) / span) * (WIDTH - PAD_LEFT - PAD_RIGHT);
 }
 
-/** Path with a gap wherever the value is missing (e.g. while charging). */
-function linePath(points: BatteryPoint[], series: Series, x: (t: number) => number, y: (v: number) => number) {
+const isApu = (point: BatteryPoint) => point.source === "apu";
+
+/** Path with a gap wherever the value is missing or `keep` rejects the point. */
+function linePath(
+  points: BatteryPoint[],
+  series: Series,
+  x: (t: number) => number,
+  y: (v: number) => number,
+  keep: (point: BatteryPoint) => boolean = () => true,
+) {
   let path = "";
   let pen = false;
   for (const point of points) {
     const value = series.value(point);
-    if (value === null) {
+    if (value === null || !keep(point)) {
       pen = false;
       continue;
     }
@@ -134,13 +145,23 @@ function Chart({
           </g>
         ))}
         <path
-          d={linePath(points, series, x, y)}
+          d={linePath(points, series, x, y, series.split ? (point) => !isApu(point) : undefined)}
           fill="none"
           stroke={LINE}
           strokeWidth={2}
           strokeLinejoin="round"
           strokeLinecap="round"
         />
+        {series.split && (
+          <path
+            d={linePath(points, series, x, y, isApu)}
+            fill="none"
+            stroke={LINE}
+            strokeWidth={2}
+            strokeDasharray="4 3"
+            strokeLinejoin="round"
+          />
+        )}
         <circle cx={x(last.t)} cy={y(lastValue)} r={3} fill={LINE} stroke="#0e141b" strokeWidth={2} />
         <text x={x(last.t) + 6} y={y(lastValue) + 4} fontSize={11} fill={INK} fontWeight={600}>
           {series.format(lastValue)}
@@ -170,6 +191,7 @@ const POWER: Series = {
   format: (value) => `${value.toFixed(value >= 10 ? 0 : 1)} W`,
   axis: (value) => `${Math.round(value)} W`,
   domain: (values) => [0, Math.max(5, Math.ceil(Math.max(...values) * 1.15))],
+  split: true,
 };
 
 function formatAgo(seconds: number) {
@@ -186,6 +208,24 @@ export function BatteryChart({ points, seconds }: { points: BatteryPoint[]; seco
     <div>
       <Chart points={points} series={CAPACITY} start={start} end={end} showMarkerLabels />
       <Chart points={points} series={POWER} start={start} end={end} showMarkerLabels={false} />
+      {points.some(isApu) && (
+        <div
+          style={{ display: "flex", gap: 12, fontSize: 10, color: MUTED, paddingLeft: `${(PAD_LEFT / WIDTH) * 100}%` }}
+        >
+          <span>
+            <svg width={16} height={6} style={{ marginRight: 4 }}>
+              <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} />
+            </svg>
+            Batería (sistema)
+          </span>
+          <span>
+            <svg width={16} height={6} style={{ marginRight: 4 }}>
+              <line x1={0} x2={16} y1={3} y2={3} stroke={LINE} strokeWidth={2} strokeDasharray="4 3" />
+            </svg>
+            Cargador (solo APU)
+          </span>
+        </div>
+      )}
       <div
         style={{
           display: "flex",

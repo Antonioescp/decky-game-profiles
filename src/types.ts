@@ -165,11 +165,20 @@ export interface BatterySnapshot {
   power_w: number | null;
   energy_wh: number | null;
   full_wh: number | null;
+  /** APU package power (amdgpu PPT), in any power state. */
+  apu_w: number | null;
+  /** What the panel shows as consumption: battery draw, or APU on external power. */
+  system_w: number | null;
+  source: PowerSource | null;
 }
 
-/** Discharge accumulated for one (game, profile) pair. */
+/** "battery": whole system while discharging; "apu": CPU+GPU only, on external power. */
+export type PowerSource = "battery" | "apu";
+
+/** Energy accumulated for one (game, profile, source). */
 export interface BatteryEntry {
   appid: string;
+  source: PowerSource;
   game: string;
   profileId: string;
   profile: string;
@@ -181,7 +190,15 @@ export interface BatteryEntry {
 export interface BatterySummary {
   enabled: boolean;
   battery: BatterySnapshot | null;
-  session: { appid: string; profileId: string; profile: string; startedAt: number; seconds: number; energyWh: number } | null;
+  session: {
+    appid: string;
+    profileId: string;
+    profile: string;
+    startedAt: number;
+    source: PowerSource | null;
+    seconds: number;
+    energyWh: number;
+  } | null;
   entries: BatteryEntry[];
   logPath: string;
 }
@@ -190,9 +207,10 @@ export interface BatterySummary {
 export interface BatteryPoint {
   t: number;
   capacity: number | null;
-  /** Draw in W; null while charging. */
+  /** Draw in W (see source); null when nothing could be measured. */
   power: number | null;
   charging: boolean;
+  source?: PowerSource | null;
   profileId: string;
   profile: string;
 }
