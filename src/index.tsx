@@ -726,7 +726,13 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const setEditingId = (id: string | null) => controller.setEditor({ profileId: id });
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
-  const profile = data.profiles.find((item) => item.id === (editingId || state.activeProfileId)) || data.profiles[0];
+  // Outside a game every profile can be edited; in a game, the global ones and its own.
+  const runningGame = state.gameId && state.gameId !== "default" ? state.gameId : null;
+  const editable = runningGame ? data.profiles.filter((item) => usableBy(item, runningGame)) : data.profiles;
+  const profile =
+    editable.find((item) => item.id === editingId) ||
+    editable.find((item) => item.id === state.activeProfileId) ||
+    editable[0];
 
   useEffect(() => {
     setNameDraft(profile?.name || null);
@@ -737,9 +743,9 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const patch = (values: Partial<Profile>) => controller.updateProfile(profile.id, values);
   const isActive = profile.id === state.activeProfileId;
   const expert = state.data?.settings.viewMode === "expert";
-  const inGame = Boolean(state.gameId && state.gameId !== "default");
+  const inGame = Boolean(runningGame);
   // The game a scope change can point at: the profile's own, or the running one.
-  const scopeGame = profile.gameId || (inGame ? state.gameId! : null);
+  const scopeGame = profile.gameId || runningGame;
   const lastGlobal = isGlobal(profile) && data.profiles.filter(isGlobal).length <= 1;
 
   const toggleMode = (target: Mode, enabled: boolean) => {
@@ -771,12 +777,11 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           description={[isActive && t("Activo ahora: los cambios se aplican al momento."), profileUsage(data, profile.id)]
             .filter(Boolean)
             .join(" ")}
-          rgOptions={data.profiles
-            // Global profiles and this game's; other games' only when already open.
-            .filter((item) => usableBy(item, state.gameId) || item.id === profile.id)
+          rgOptions={editable
             .map((item) => {
+              // Outside the profile's own game, name the game it belongs to.
               const base =
-                item.gameId && item.gameId !== state.gameId
+                item.gameId && item.gameId !== runningGame
                   ? `${item.name} · ${gameName(data, item.gameId)}`
                   : profileLabel(item);
               return { label: item.id === state.activeProfileId ? `${base} (${t("activo")})` : base, data: item.id };
