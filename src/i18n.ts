@@ -86,6 +86,7 @@ const EN: Record<string, string> = {
   "SimpleDeckyTDP {error} falló": "SimpleDeckyTDP {error} failed",
   "{label} omitido: {name} no compatible": "{label} skipped: {name} not compatible",
   "no se pudo guardar": "could not save",
+  "decky-lsfg-vk no responde": "decky-lsfg-vk is not responding",
   "decky-lsfg-vk no está instalado o no responde.": "decky-lsfg-vk is not installed or not responding.",
   "lsfg-vk no está instalado. Instálalo desde el plugin Decky LSFG-VK.":
     "lsfg-vk is not installed. Install it from the Decky LSFG-VK plugin.",

@@ -65,6 +65,8 @@ function toNote(text: string): ApplyNote {
 
 // The decky-lsfg-vk launch wrapper, e.g. "~/lsfg %command%".
 const LSFG_WRAPPER = "~/lsfg";
+// SimpleDeckyTDP checks for a game change every 2 s and saves right away.
+const TDP_GUARD_MS = 8000;
 const LSFG_LAUNCH_RE = /(^|\s)(~|\/home\/[^/\s]+)\/lsfg\s+(.*\s)?%command%/;
 
 /** Steam launch options of `appid`, or null when Steam does not answer. */
@@ -131,6 +133,7 @@ class Controller {
   private pluginNames: string[] | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
   private settingsTimer: ReturnType<typeof setTimeout> | null = null;
+  private tdpGuard: ReturnType<typeof setTimeout> | null = null;
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -201,6 +204,7 @@ class Controller {
   dispose() {
     if (this.interval) clearInterval(this.interval);
     if (this.settingsTimer) clearTimeout(this.settingsTimer);
+    if (this.tdpGuard) clearTimeout(this.tdpGuard);
     this.interval = null;
     this.settingsTimer = null;
     this.cleanups.forEach((cleanup) => cleanup());
@@ -590,7 +594,34 @@ class Controller {
     }
   }
 
-  private async applyTdp(appid: string, tdp: number, ac: boolean, sdtdp?: SdtdpSettings): Promise<string> {
+  /**
+   * SimpleDeckyTDP keeps its own copy of the TDP profiles in memory and, when
+   * it notices a game change (every 2 s), saves that copy and applies it. A
+   * stale copy can overwrite what was just applied, so look again after the
+   * dust settles and re-apply once if it did. Skipped when another apply
+   * started meanwhile.
+   */
+  private guardTdp(profileId: string, tdp: number, reapply: () => Promise<unknown>) {
+    if (this.tdpGuard) clearTimeout(this.tdpGuard);
+    const key = this.lastKey;
+    this.tdpGuard = setTimeout(async () => {
+      this.tdpGuard = null;
+      if (!key || this.lastKey !== key || this.state.busy) return;
+      const check = await this.callOther(["tdp"], "get_settings");
+      const stored = (check.result as any)?.tdpProfiles?.[profileId];
+      if (!check.ok || !stored || stored.tdp === tdp) return;
+      this.log(`SimpleDeckyTDP overwrote ${profileId}: TDP ${stored.tdp} instead of ${tdp}; re-applying`, "warning");
+      await reapply();
+    }, TDP_GUARD_MS);
+  }
+
+  private async applyTdp(
+    appid: string,
+    tdp: number,
+    ac: boolean,
+    sdtdp?: SdtdpSettings,
+    guard = true,
+  ): Promise<string> {
     const { min, max } = this.state.tdpLimits;
     const safeTdp = Math.min(max, Math.max(min, Math.round(tdp)));
     const limited = safeTdp !== tdp ? ` (${t("límite {max}W", { max })})` : "";
@@ -619,6 +650,8 @@ class Controller {
         const stored = (check.result as any)?.tdpProfiles?.[profileId];
         if (stored?.tdp === safeTdp) {
           const extras = await this.applySdtdpExtras(sdtdp, profileId, stored);
+          // With "max TDP on AC" SimpleDeckyTDP changes the TDP on purpose: leave it.
+          if (guard && !forcedMax) this.guardTdp(profileId, safeTdp, () => this.applyTdp(appid, tdp, ac, sdtdp, false));
           const extraNote =
             typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? ` + ${t("avanzado")}` : "";
           return done(forcedMax + extraNote);
@@ -698,7 +731,7 @@ class Controller {
     const current = await this.callOther(["lsfg", "lossless"], "get_lsfg_config");
     const config = (current.result as any)?.config;
     if (!current.ok || !(current.result as any)?.success || !config || typeof config !== "object") {
-      return "LSFG: decky-lsfg-vk no responde";
+      return `LSFG: ${t("decky-lsfg-vk no responde")}`;
     }
 
     const multiplier = profile.lsfg.enabled ? Math.max(2, Math.round(profile.lsfg.multiplier)) : 1;
@@ -727,7 +760,28 @@ class Controller {
     if (!saved.ok || !(saved.result as any)?.success) {
       return `LSFG error: ${(saved.result as any)?.error || t("no se pudo guardar")}`;
     }
+    this.reloadLsfgPanel();
     return label;
+  }
+
+  /**
+   * decky-lsfg-vk renders its panel once (alwaysRender) and reads its config
+   * only on mount, so it keeps showing old values and, worse, saves them back
+   * with the next change made there. Re-importing its frontend makes it read
+   * the config again; its backend is not touched.
+   */
+  private reloadLsfgPanel() {
+    try {
+      const loader = (window as any).DeckyPluginLoader;
+      const plugin = loader?.plugins?.find((item: any) => /lsfg|lossless/i.test(String(item?.name)));
+      if (!plugin || typeof loader.importPlugin !== "function") return;
+      loader.unloadPlugin?.(plugin.name);
+      Promise.resolve(loader.importPlugin(plugin.name, plugin.version)).catch((error: unknown) =>
+        this.log(`could not reload ${plugin.name}: ${error}`, "warning"),
+      );
+    } catch (error) {
+      this.log(`could not reload the LSFG panel: ${error}`, "warning");
+    }
   }
 
   // ---- mutations -----------------------------------------------------
