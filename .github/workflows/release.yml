@@ -1,10 +1,12 @@
 # Push a tag "vX.Y.Z" (matching package.json's version) to build the
-# installable zip and publish it as a GitHub release.
+# installable zip and publish it as a GitHub release. Run it by hand to only
+# build the zip, as a workflow artifact.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,18 +15,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 9
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Tag matches package.json
+        if: github.ref_type == 'tag'
         run: |
           version=$(node -p "require('./package.json').version")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
@@ -35,7 +38,14 @@ jobs:
       - run: pnpm exec tsc --noEmit
       - run: python3 -m unittest discover -s tests
       - run: ./scripts/pack.sh
+      - name: Keep the zip (manual runs)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: decky-game-profiles
+          path: out/decky-game-profiles.zip
       - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

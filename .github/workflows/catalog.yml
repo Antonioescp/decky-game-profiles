@@ -16,6 +16,7 @@ on:
     paths: ["catalog/profiles/**", "py_modules/game_profiles/share.py", "py_modules/game_profiles/catalog.py"]
   pull_request:
     paths: ["catalog/profiles/**"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -36,8 +37,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: python3 scripts/catalog.py check
@@ -51,8 +52,8 @@ jobs:
       !contains(github.event.issue.labels.*.name, 'catalog-approved')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Review
@@ -110,8 +111,8 @@ jobs:
     if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'catalog-approved'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Add the profile
@@ -153,8 +154,8 @@ jobs:
     if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'catalog-remove'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Remove the profile
@@ -175,11 +176,11 @@ jobs:
             --body "Removed from the catalog: $(tr '\n' ' ' < removed.txt)"
 
   build:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - run: python3 scripts/catalog.py build

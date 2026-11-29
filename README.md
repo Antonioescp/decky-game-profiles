@@ -117,7 +117,7 @@ ssh deck@<device-ip> 'bash -s' < scripts/diagnose.sh   # detected mode, displays
   1. Bump `version` in `package.json`.
   2. Push a matching tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-  `.github/workflows/release.yml` runs the tests, builds the zip and publishes the release.
+  `.github/workflows/release.yml` runs the tests, builds the zip and publishes the release. Run it by hand (*Actions → Release → Run workflow*) to only build the zip.
 
 ## License
 
