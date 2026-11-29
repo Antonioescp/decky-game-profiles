@@ -1417,11 +1417,23 @@ function useDevice() {
   return device;
 }
 
+/** This device's battery right now, read once. */
+function useBatteryNow() {
+  const [battery, setBattery] = useState<BatterySummary["battery"]>(null);
+  useEffect(() => {
+    controller.batterySummary(null).then((summary) => setBattery(summary?.battery ?? null));
+  }, []);
+  return battery;
+}
+
 /** Name, game, settings, test device and battery estimate of a shared profile. */
 function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo | null }) {
   const { profile, battery } = share;
+  const now = useBatteryNow();
   const same = Boolean(device && share.device && device.model && device.model === share.device.model);
+  // Total: a full charge of the battery it was measured on. Left: this device's charge now.
   const runtime = battery?.fullWh ? (battery.fullWh / battery.watts) * 3600 : null;
+  const left = battery && now?.energy_wh ? (now.energy_wh / battery.watts) * 3600 : null;
   const few = battery ? battery.minutes * 60 < RELIABLE_SECONDS : false;
   return (
     <div style={{ padding: "6px 0" }}>
@@ -1456,21 +1468,35 @@ function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo
           sub={share.device ? (same ? t("Igual que el tuyo") : t("Otro dispositivo")) : undefined}
         />
         <StatTile
-          label={t("Batería estimada")}
-          value={runtime !== null ? `≈ ${formatDuration(runtime)}` : battery ? `${battery.watts.toFixed(1)} W` : "—"}
+          label={t("Consumo medio")}
+          value={battery ? `${battery.watts.toFixed(1)} W` : "—"}
           sub={
             battery
-              ? [
-                  runtime !== null && `${battery.watts.toFixed(1)} W`,
-                  t("{time} medidos", { time: formatDuration(battery.minutes * 60) }),
-                  few && t("pocos datos"),
-                ]
+              ? [t("{time} medidos", { time: formatDuration(battery.minutes * 60) }), few && t("pocos datos")]
                   .filter(Boolean)
                   .join(" · ")
               : t("Sin mediciones con batería")
           }
         />
       </div>
+      {battery && (
+        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+          <StatTile
+            label={t("Duración total")}
+            value={runtime !== null ? `≈ ${formatDuration(runtime)}` : "—"}
+            sub={battery.fullWh ? t("con carga completa ({wh} Wh)", { wh: battery.fullWh }) : undefined}
+          />
+          <StatTile
+            label={t("Queda ahora")}
+            value={left !== null ? `≈ ${formatDuration(left)}` : "—"}
+            sub={
+              now?.capacity !== null && now?.capacity !== undefined
+                ? t("con tu {capacity} % actual", { capacity: now.capacity })
+                : undefined
+            }
+          />
+        </div>
+      )}
       {share.notes && <div style={{ ...hint, marginTop: 6, fontStyle: "italic" }}>“{share.notes}”</div>}
     </div>
   );
@@ -1661,13 +1687,27 @@ function ImportModal({ share, closeModal }: { share: SharedProfile; closeModal?:
 const showImport = (share: SharedProfile) => showModal(<ImportModal share={share} />);
 
 /** One row per shared profile in a list (files, catalog): opens the import preview. */
-function ShareRow({ share, device, extra }: { share: SharedProfile; device: DeviceInfo | null; extra?: string }) {
+function ShareRow({
+  share,
+  device,
+  nowWh,
+  extra,
+}: {
+  share: SharedProfile;
+  device: DeviceInfo | null;
+  nowWh?: number | null;
+  extra?: string;
+}) {
   const same = Boolean(device && share.device && device.model === share.device.model);
-  const runtime = share.battery?.fullWh ? (share.battery.fullWh / share.battery.watts) * 3600 : null;
+  const watts = share.battery?.watts;
+  const runtime = watts && share.battery?.fullWh ? (share.battery.fullWh / watts) * 3600 : null;
+  const left = watts && nowWh ? (nowWh / watts) * 3600 : null;
   const description = [
     share.game?.name,
     share.device && (same ? `${share.device.name} ✓` : share.device.name),
-    runtime !== null ? `≈ ${formatDuration(runtime)}` : share.battery && `${share.battery.watts.toFixed(1)} W`,
+    watts && `${watts.toFixed(1)} W`,
+    runtime !== null && t("{time} en total", { time: formatDuration(runtime) }),
+    left !== null && t("quedan {time}", { time: formatDuration(left) }),
     extra,
   ]
     .filter(Boolean)
@@ -1675,7 +1715,7 @@ function ShareRow({ share, device, extra }: { share: SharedProfile; device: Devi
   return (
     <PanelSectionRow>
       <ButtonItem layout="below" description={description} onClick={() => showImport(share)}>
-        {share.profile.name} · TDP {share.profile.tdp} W
+        {share.profile.name} · {`TDP\u00a0${share.profile.tdp}\u00a0W`}
       </ButtonItem>
     </PanelSectionRow>
   );
@@ -1707,7 +1747,7 @@ function catalogAge(age?: number) {
  * The community catalog: the running game's profiles (same device first) or,
  * outside a game, the games that have profiles, to pick one.
  */
-function CatalogGroup({ device }: { device: DeviceInfo | null }) {
+function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: number | null }) {
   const state = useController();
   const running = state.gameId && state.gameId !== "default" ? state.gameId : null;
   const [picked, setPicked] = useState<CatalogGame | null>(null);
@@ -1773,7 +1813,7 @@ function CatalogGroup({ device }: { device: DeviceInfo | null }) {
       )}
       {appid && profiles?.ok &&
         (profiles.profiles.length ? (
-          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} />)
+          sameFirst(profiles.profiles).map((entry) => <ShareRow key={entry.id} share={entry.share} device={device} nowWh={nowWh} />)
         ) : (
           <PanelSectionRow>
             <div style={hint}>{t("Todavía no hay perfiles para este juego. ¡Comparte el tuyo!")}</div>
@@ -1808,6 +1848,7 @@ function CatalogGroup({ device }: { device: DeviceInfo | null }) {
 
 function SharedSection() {
   const device = useDevice();
+  const nowWh = useBatteryNow()?.energy_wh ?? null;
   const visible = useQuickAccessVisible();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -1842,7 +1883,7 @@ function SharedSection() {
 
   return (
     <Section id="shared" title={t("Perfiles compartidos")} defaultOpen={false}>
-      <CatalogGroup device={device} />
+      <CatalogGroup device={device} nowWh={nowWh} />
       <Group id="shared.code" title={t("Importar código")}>
         <PanelSectionRow>
           <TextField
@@ -1872,7 +1913,7 @@ function SharedSection() {
         {files?.files.length ? (
           files.files.map((entry) =>
             entry.share ? (
-              <ShareRow key={entry.file} share={entry.share} device={device} extra={entry.file} />
+              <ShareRow key={entry.file} share={entry.share} device={device} nowWh={nowWh} extra={entry.file} />
             ) : (
               <PanelSectionRow key={entry.file}>
                 <div style={hint}>

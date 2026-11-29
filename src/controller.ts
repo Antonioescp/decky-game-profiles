@@ -1014,7 +1014,6 @@ class Controller {
   /**
    * Download one catalog file ("index" or an appid) and have the backend
    * validate it. Offline, or when GitHub fails, the last good copy is used.
-   * A game without its own file simply has no profiles yet.
    */
   private async catalog(key: string) {
     try {
@@ -1022,7 +1021,8 @@ class Controller {
         fetchNoCors(catalogUrl(key), { method: "GET" }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), CATALOG_TIMEOUT_MS)),
       ]);
-      if (response.status === 404 && key !== "index") return { ok: true as const, profiles: [] };
+      // Not published yet: an empty catalog, or a game without profiles.
+      if (response.status === 404) return { ok: true as const, games: [], profiles: [] };
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await catalogParse(key, await response.text());
     } catch (error) {
