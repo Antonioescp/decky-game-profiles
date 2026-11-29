@@ -696,13 +696,21 @@ class Controller {
     const multiplier = profile.lsfg.enabled ? Math.max(2, Math.round(profile.lsfg.multiplier)) : 1;
     const flowScale = Math.min(1, Math.max(0.25, Number(profile.lsfg.flowScale) || 1));
     const label = profile.lsfg.enabled ? `LSFG x${multiplier}` : "LSFG off";
-    if (config.multiplier === multiplier && (!profile.lsfg.enabled || config.flow_scale === flowScale)) {
-      return label;
+
+    // Expert options only while LSFG is on, and only the ones the profile sets.
+    const extras: Record<string, any> = {};
+    if (profile.lsfg.enabled) {
+      extras.flow_scale = flowScale;
+      if (typeof profile.lsfg.performanceMode === "boolean") extras.performance_mode = profile.lsfg.performanceMode;
+      if (typeof profile.lsfg.fpsCap === "number") extras.dxvk_frame_rate = profile.lsfg.fpsCap;
     }
+    const unchanged =
+      config.multiplier === multiplier && Object.entries(extras).every(([key, value]) => config[key] === value);
+    if (unchanged) return label;
 
     // update_profile_config replaces the whole profile with schema defaults
     // for missing keys, so send the full current config with only our fields.
-    const next = { ...config, multiplier, ...(profile.lsfg.enabled ? { flow_scale: flowScale } : {}) };
+    const next = { ...config, multiplier, ...extras };
     const profiles = await this.callOther(["lsfg", "lossless"], "get_profiles");
     const currentProfile = (profiles.result as any)?.current_profile;
     const saved = currentProfile

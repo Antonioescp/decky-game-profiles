@@ -505,6 +505,11 @@ const GPU_MODE_OPTIONS = [
   { label: "Frecuencia fija", data: "FIXED" },
   { label: "Rango", data: "RANGE" },
 ];
+const FPS_CAP_OPTIONS = [
+  { label: "Sin cambiar", data: UNSET },
+  { label: "Sin límite", data: 0 },
+  ...[30, 40, 45, 60].map((fps) => ({ label: `${fps} FPS`, data: fps })),
+];
 const TRI_STATE = [
   { label: "Sin cambiar", data: UNSET },
   { label: "Activado", data: true },
@@ -830,6 +835,32 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
                 onChange={(flowScale) => patch({ lsfg: { ...profile.lsfg, flowScale } })}
               />
             </PanelSectionRow>
+            {expert && (
+              <>
+                <PanelSectionRow>
+                  <GuardedDropdownItem
+                    label="Modo rendimiento"
+                    description="Modelo más ligero: menos coste de GPU, algo menos de calidad."
+                    rgOptions={TRI_STATE}
+                    selectedOption={profile.lsfg.performanceMode ?? UNSET}
+                    onChange={({ data }) =>
+                      patch({ lsfg: { ...profile.lsfg, performanceMode: data === UNSET ? undefined : data } })
+                    }
+                  />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                  <GuardedDropdownItem
+                    label="Límite de FPS base"
+                    description="Antes del multiplicador. Solo juegos DirectX; se aplica al lanzar el juego."
+                    rgOptions={FPS_CAP_OPTIONS}
+                    selectedOption={profile.lsfg.fpsCap ?? UNSET}
+                    onChange={({ data }) =>
+                      patch({ lsfg: { ...profile.lsfg, fpsCap: data === UNSET ? undefined : data } })
+                    }
+                  />
+                </PanelSectionRow>
+              </>
+            )}
           </>
         )}
       </Group>

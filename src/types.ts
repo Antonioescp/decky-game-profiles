@@ -44,6 +44,10 @@ export interface LsfgSettings {
   enabled: boolean;
   multiplier: number;
   flowScale: number;
+  /** Expert: lighter frame-generation model; undefined leaves lsfg-vk's value. */
+  performanceMode?: boolean;
+  /** Expert: DXVK base FPS cap (0 = none), applied at game launch; undefined leaves it. */
+  fpsCap?: number;
 }
 
 export interface Profile {

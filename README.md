@@ -59,6 +59,17 @@ La resolución de un perfil se aplica automáticamente cuando se lanza el juego,
 
 La aplicación se dispara al iniciar el plugin, al cambiar de modo, al lanzar un juego y mediante el botón **Aplicar ahora**. El interruptor **Aplicar automáticamente** desactiva los disparos por modo/juego (el botón manual sigue funcionando). Las llamadas se serializan para que no se solapen. Los cambios en los sliders se aplican con *debounce* (~400 ms) para no escribir en cada tick.
 
+## Modo básico y modo experto
+
+En **Ajustes → Modo experto**:
+
+- **Básico**: el panel de siempre, con todas las secciones abiertas.
+- **Experto**: secciones y grupos plegables (recuerdan si estaban abiertos) y opciones avanzadas en el editor de perfiles:
+  - *Rendimiento* (SimpleDeckyTDP): modo de GPU (batería / equilibrado / rendimiento / frecuencia fija / rango en MHz), CPU boost, SMT, preferencia de energía (EPP) y governor. Solo se ofrecen las que el dispositivo soporta, y se escriben en la misma clave de perfil que el TDP.
+  - *Frame generation* (decky-lsfg-vk): modo rendimiento y límite de FPS base (`dxvk_frame_rate`, solo DirectX, se aplica al lanzar el juego).
+
+Cada opción avanzada empieza en **Sin cambiar**: el perfil solo la toca si la configuras, y si no, el otro plugin conserva su valor. Volver al modo básico no las borra; el editor avisa cuando un perfil las tiene.
+
 ## Registro de batería
 
 Con **Registrar consumo de batería** activado (por defecto), el backend lee `/sys/class/power_supply/BAT*` cada 10 s mientras el dispositivo se descarga e integra la potencia en energía consumida, acumulada por **juego y perfil**. Así se pueden comparar perfiles sin vaciar la batería de una vez: cada rato jugado con un perfil suma a su media. No se cuenta el tiempo cargando ni los huecos de más de 30 s (suspensión).

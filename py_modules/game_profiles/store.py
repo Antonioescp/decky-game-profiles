@@ -125,6 +125,23 @@ def normalize_sdtdp(raw):
     return out
 
 
+FPS_CAPS = (0, 30, 40, 45, 60)
+
+
+def _normalize_lsfg(lsfg, multiplier, flow_scale):
+    out = {
+        "enabled": bool(lsfg.get("enabled", False)),
+        "multiplier": multiplier,
+        "flowScale": flow_scale,
+    }
+    # Expert options: kept only when set, so lsfg-vk keeps its own value.
+    if isinstance(lsfg.get("performanceMode"), bool):
+        out["performanceMode"] = lsfg["performanceMode"]
+    if lsfg.get("fpsCap") in FPS_CAPS and not isinstance(lsfg.get("fpsCap"), bool):
+        out["fpsCap"] = int(lsfg["fpsCap"])
+    return out
+
+
 def normalize_profile(raw):
     """Return a safe, complete profile dict (never raises on bad input)."""
     if not isinstance(raw, dict):
@@ -156,11 +173,7 @@ def normalize_profile(raw):
         "tdp": int(tdp),
         "resolution": resolution,
         "fsr": {"enabled": bool(fsr.get("enabled", False)), "sharpness": sharpness},
-        "lsfg": {
-            "enabled": bool(lsfg.get("enabled", False)),
-            "multiplier": multiplier,
-            "flowScale": flow_scale,
-        },
+        "lsfg": _normalize_lsfg(lsfg, multiplier, flow_scale),
         "sdtdp": normalize_sdtdp(raw.get("sdtdp")),
     }
 

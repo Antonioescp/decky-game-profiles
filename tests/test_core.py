@@ -135,6 +135,13 @@ class StoreTests(unittest.TestCase):
         profile = store.normalize_profile({"id": "x", "sdtdp": {"smt": False}})
         self.assertEqual(profile["sdtdp"], {"smt": False})
 
+    def test_lsfg_expert_options(self):
+        lsfg = store.normalize_profile({"id": "x", "lsfg": {"enabled": True, "performanceMode": True, "fpsCap": 40}})["lsfg"]
+        self.assertEqual((lsfg["performanceMode"], lsfg["fpsCap"]), (True, 40))
+        lsfg = store.normalize_profile({"id": "x", "lsfg": {"performanceMode": "yes", "fpsCap": 37}})["lsfg"]
+        self.assertNotIn("performanceMode", lsfg)
+        self.assertNotIn("fpsCap", lsfg)
+
     def test_view_settings_are_validated(self):
         raw = copy.deepcopy(store.DEFAULT_DATA)
         raw["settings"] = {"viewMode": "expert", "sections": {"battery": True, "x": "nope"}}
