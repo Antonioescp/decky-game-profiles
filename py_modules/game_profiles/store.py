@@ -166,7 +166,7 @@ def normalize_profile(raw):
     multiplier = int(_clamp(lsfg.get("multiplier", 2), 2, 4, 2))
     flow_scale = round(_clamp(lsfg.get("flowScale", 0.8), 0.25, 1.0, 0.8), 2)
 
-    return {
+    profile = {
         "id": profile_id,
         "name": str(raw.get("name") or profile_id),
         "modes": modes,
@@ -176,6 +176,20 @@ def normalize_profile(raw):
         "lsfg": _normalize_lsfg(lsfg, multiplier, flow_scale),
         "sdtdp": normalize_sdtdp(raw.get("sdtdp")),
     }
+    # Scope: a profile with gameId belongs to that game only; without it, global.
+    game_id = raw.get("gameId")
+    if isinstance(game_id, (str, int)) and not isinstance(game_id, bool) and str(game_id).strip():
+        profile["gameId"] = str(game_id).strip()
+    return profile
+
+
+def is_global(profile):
+    return not profile.get("gameId")
+
+
+def usable_by(profile, appid):
+    """A global profile, or one that belongs to `appid`."""
+    return is_global(profile) or profile.get("gameId") == str(appid)
 
 
 def normalize_data(raw):
@@ -199,6 +213,9 @@ def normalize_data(raw):
                 seen.add(profile["id"])
                 normalized.append(profile)
         if normalized:
+            # At least one global profile, so every mode can have a default.
+            if not any(is_global(profile) for profile in normalized):
+                normalized[0].pop("gameId", None)
             data["profiles"] = normalized
 
     games = source.get("games")
@@ -214,17 +231,23 @@ def normalize_data(raw):
                     entry["byMode"][mode] = value
             data["games"][str(appid)] = entry
 
-    # Respect each profile's "available in" modes: drop game assignments to a
-    # profile in a mode it is not available in, and point a mode's default at
-    # an available profile (when there is one).
-    modes_of = {profile["id"]: profile["modes"] for profile in data["profiles"]}
-    for entry in data["games"].values():
+    # Respect each profile's "available in" modes and scope: drop game
+    # assignments to a profile in a mode it is not available in or that
+    # belongs to another game, and point a mode's default at an available
+    # global profile (when there is one).
+    by_id = {profile["id"]: profile for profile in data["profiles"]}
+    for appid, entry in data["games"].items():
         for mode in list(entry["byMode"]):
-            if mode not in modes_of.get(entry["byMode"][mode], ()):
+            profile = by_id.get(entry["byMode"][mode])
+            if not profile or mode not in profile["modes"] or not usable_by(profile, appid):
                 del entry["byMode"][mode]
     for mode in MODES:
-        if mode not in modes_of.get(data["defaults"][mode], ()):
-            replacement = next((p["id"] for p in data["profiles"] if mode in p["modes"]), None)
+        current = by_id.get(data["defaults"][mode])
+        if not current or mode not in current["modes"] or not is_global(current):
+            replacement = next(
+                (p["id"] for p in data["profiles"] if mode in p["modes"] and is_global(p)),
+                next((p["id"] for p in data["profiles"] if is_global(p)), None),
+            )
             if replacement:
                 data["defaults"][mode] = replacement
 
@@ -278,8 +301,8 @@ def save(data):
 def resolve_profile(data, mode, appid=None):
     """Pick the profile for a mode: per-game assignment -> global default.
 
-    Assignments to a profile not available in `mode` are skipped, matching
-    the frontend's resolveProfile.
+    Assignments to a profile not available in `mode` (or belonging to another
+    game) are skipped, matching the frontend's resolveProfile.
     """
     candidates = []
     if appid:
@@ -288,10 +311,15 @@ def resolve_profile(data, mode, appid=None):
     candidates.append(data.get("defaults", {}).get(mode))
     for profile_id in candidates:
         for profile in data.get("profiles", []):
-            if profile_id and profile["id"] == profile_id and mode in profile["modes"]:
+            if (
+                profile_id
+                and profile["id"] == profile_id
+                and mode in profile["modes"]
+                and usable_by(profile, appid)
+            ):
                 return profile
-    # Fall back to any profile that declares support for this mode.
+    # Fall back to any global profile that declares support for this mode.
     for profile in data.get("profiles", []):
-        if mode in profile["modes"]:
+        if mode in profile["modes"] and is_global(profile):
             return profile
     return data["profiles"][0] if data.get("profiles") else None

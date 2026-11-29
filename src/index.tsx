@@ -42,6 +42,8 @@ import {
   type Profile,
   type ProfilesData,
   type SdtdpSettings,
+  isGlobal,
+  usableBy,
 } from "./types";
 
 const RESOLUTIONS = ["Native", "1280x720", "1280x800", "1600x900", "1920x1080", "2560x1600"];
@@ -98,8 +100,27 @@ function profileName(data: ProfilesData, id: string | null | undefined) {
   return data.profiles.find((profile) => profile.id === id)?.name || "—";
 }
 
+/** Global profiles plus the ones that belong to `appid`, optionally only those available in `mode`. */
+function profilesFor(data: ProfilesData, appid: string | null, mode?: Mode) {
+  return data.profiles.filter((profile) => usableBy(profile, appid) && (!mode || profile.modes.includes(mode)));
+}
+
+/** Dropdown label: per-game profiles are marked so they stand out from global ones. */
+function profileLabel(profile: Profile) {
+  return profile.gameId ? `${profile.name} · solo este juego` : profile.name;
+}
+
+function gameName(data: ProfilesData, appid: string) {
+  return data.games[appid]?.name || appid;
+}
+
 /** "Predeterminado de Batería · 3 juegos" for the editor's description. */
 function profileUsage(data: ProfilesData, id: string) {
+  const own = data.profiles.find((profile) => profile.id === id)?.gameId;
+  if (own) {
+    const modes = MODES.filter((mode) => data.games[own]?.byMode?.[mode] === id).map((mode) => MODE_LABELS[mode]);
+    return `Solo para ${gameName(data, own)}${modes.length ? ` · ${modes.join(", ")}` : " · sin asignar"}`;
+  }
   const defaults = MODES.filter((mode) => data.defaults[mode] === id).map((mode) => MODE_LABELS[mode]);
   const games = Object.values(data.games).filter((game) => Object.values(game.byMode).includes(id)).length;
   const parts: string[] = [];
@@ -501,9 +522,10 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   const appid = state.gameId || "default";
   const inGame = appid !== "default";
-  const available = data.profiles.filter((profile) => profile.modes.includes(mode));
-  const list = available.length ? available : data.profiles;
-  const options = list.map((profile) => ({ label: profile.name, data: profile.id }));
+  // Mode defaults are always global; in a game, also its own profiles.
+  const available = profilesFor(data, inGame ? appid : null, mode);
+  const list = available.length ? available : data.profiles.filter(isGlobal);
+  const options = list.map((profile) => ({ label: profileLabel(profile), data: profile.id }));
   const defaultName = profileName(data, data.defaults[mode]);
   if (inGame) options.unshift({ label: `Predeterminado (${defaultName})`, data: "" });
 
@@ -727,6 +749,10 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const patch = (values: Partial<Profile>) => controller.updateProfile(profile.id, values);
   const isActive = profile.id === state.activeProfileId;
   const expert = state.data?.settings.viewMode === "expert";
+  const inGame = Boolean(state.gameId && state.gameId !== "default");
+  // The game a scope change can point at: the profile's own, or the running one.
+  const scopeGame = profile.gameId || (inGame ? state.gameId! : null);
+  const lastGlobal = isGlobal(profile) && data.profiles.filter(isGlobal).length <= 1;
 
   // Basic mode keeps the explicit "Editar perfiles…" / "Cerrar editor"
   // buttons; expert mode uses the collapsible section header instead.
@@ -769,10 +795,16 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           layout="below"
           label="Perfil"
           description={`${isActive ? "Activo ahora: los cambios se aplican al momento. " : ""}${profileUsage(data, profile.id)}`}
-          rgOptions={data.profiles.map((item) => ({
-            label: item.id === state.activeProfileId ? `${item.name} (activo)` : item.name,
-            data: item.id,
-          }))}
+          rgOptions={data.profiles
+            // Global profiles and this game's; other games' only when already open.
+            .filter((item) => usableBy(item, state.gameId) || item.id === profile.id)
+            .map((item) => {
+              const base =
+                item.gameId && item.gameId !== state.gameId
+                  ? `${item.name} · ${gameName(data, item.gameId)}`
+                  : profileLabel(item);
+              return { label: item.id === state.activeProfileId ? `${base} (activo)` : base, data: item.id };
+            })}
           selectedOption={profile.id}
           onChange={({ data: id }) => setEditingId(id)}
         />
@@ -792,6 +824,27 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             if (name && name !== profile.name) patch({ name });
           }}
         />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        {scopeGame ? (
+          <GuardedDropdownItem
+            layout="below"
+            label="Ámbito"
+            description={
+              profile.gameId
+                ? "Solo aparece en este juego y no puede ser predeterminado de un modo."
+                : "Global: se puede usar en cualquier juego y como predeterminado."
+            }
+            rgOptions={[
+              { label: "Global · todos los juegos", data: "" },
+              { label: `Solo ${gameName(data, scopeGame)}`, data: scopeGame },
+            ]}
+            selectedOption={profile.gameId || ""}
+            onChange={({ data: appid }) => controller.setProfileScope(profile.id, appid || null)}
+          />
+        ) : (
+          <div style={hint}>Global. Para hacerlo exclusivo de un juego, edítalo con ese juego abierto.</div>
+        )}
       </PanelSectionRow>
 
       <Group id="editor.performance" title="Rendimiento">
@@ -969,11 +1022,26 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
               if (id) setEditingId(id);
             }}
           >
-            Nuevo perfil para {MODE_LABELS[mode]}
+            Nuevo perfil global para {MODE_LABELS[mode]}
           </ButtonItem>
         </PanelSectionRow>
+        {inGame && (
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              description="Copia del perfil que usa ahora, asignado a este juego en el modo actual."
+              onClick={async () => {
+                const id = await controller.createGameProfile(state.gameId!, mode);
+                if (id) setEditingId(id);
+                controller.requestApply("manual");
+              }}
+            >
+              Nuevo perfil solo para este juego
+            </ButtonItem>
+          </PanelSectionRow>
+        )}
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={confirmDelete} disabled={data.profiles.length <= 1}>
+          <ButtonItem layout="below" onClick={confirmDelete} disabled={lastGlobal}>
             Eliminar perfil
           </ButtonItem>
         </PanelSectionRow>
@@ -1274,10 +1342,8 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
             description={target === mode ? "Modo actual" : undefined}
             rgOptions={[
               { label: `Predeterminado (${profileName(data, data.defaults[target])})`, data: "" },
-              // Only profiles available in this mode ("Disponible en").
-              ...data.profiles
-                .filter((profile) => profile.modes.includes(target))
-                .map((profile) => ({ label: profile.name, data: profile.id })),
+              // Only profiles available in this mode ("Disponible en"): global or this game's.
+              ...profilesFor(data, appid, target).map((profile) => ({ label: profileLabel(profile), data: profile.id })),
             ]}
             selectedOption={game?.byMode?.[target] || ""}
             onChange={async ({ data: id }) => {

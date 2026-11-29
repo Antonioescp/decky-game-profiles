@@ -60,7 +60,15 @@ export interface Profile {
   lsfg: LsfgSettings;
   /** Expert: advanced SimpleDeckyTDP options; a missing key leaves its value alone. */
   sdtdp?: SdtdpSettings;
+  /** Scope: the appid this profile belongs to; absent for a global profile. */
+  gameId?: string;
 }
+
+export const isGlobal = (profile: Profile) => !profile.gameId;
+
+/** A global profile, or one that belongs to `appid`. */
+export const usableBy = (profile: Profile, appid: string | null | undefined) =>
+  !profile.gameId || profile.gameId === appid;
 
 export interface GameEntry {
   name: string;

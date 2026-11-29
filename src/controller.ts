@@ -20,7 +20,7 @@ import type {
   TdpCapabilities,
   ViewMode,
 } from "./types";
-import { MODE_LABELS } from "./types";
+import { MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
 import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
 
 const getData = callable<[], ProfilesData>("get_data");
@@ -461,17 +461,17 @@ class Controller {
   }
 
   /**
-   * Game assignment -> mode default -> any profile available in the mode.
-   * An assignment or default pointing at a profile not available in `mode`
-   * ("Disponible en") is skipped.
+   * Game assignment -> mode default -> any global profile available in the
+   * mode. An assignment or default pointing at a profile not available in
+   * `mode` ("Disponible en") or belonging to another game is skipped.
    */
   resolveProfile(data: ProfilesData, mode: Mode, appid: string): Profile | null {
     const available = (id: string | undefined) =>
-      data.profiles.find((profile) => profile.id === id && profile.modes.includes(mode));
+      data.profiles.find((profile) => profile.id === id && profile.modes.includes(mode) && usableBy(profile, appid));
     return (
       available(data.games?.[appid]?.byMode?.[mode]) ||
       available(data.defaults?.[mode]) ||
-      data.profiles.find((profile) => profile.modes.includes(mode)) ||
+      data.profiles.find((profile) => profile.modes.includes(mode) && isGlobal(profile)) ||
       data.profiles[0] ||
       null
     );
@@ -799,11 +799,13 @@ class Controller {
       const defaults = { ...data.defaults };
       for (const mode of removed) {
         if (defaults[mode] !== id) continue;
-        const replacement = profiles.find((profile) => profile.id !== id && profile.modes.includes(mode));
+        const replacement = profiles.find(
+          (profile) => profile.id !== id && profile.modes.includes(mode) && isGlobal(profile),
+        );
         if (!replacement) {
           toaster.toast({
             title: "Game Profiles",
-            body: `Es el único perfil disponible en ${MODE_LABELS[mode]}: crea o habilita otro antes de quitarlo.`,
+            body: `Es el único perfil global disponible en ${MODE_LABELS[mode]}: crea o habilita otro antes de quitarlo.`,
           });
           return;
         }
@@ -824,28 +826,105 @@ class Controller {
     if (this.state.data.settings.autoApply) this.scheduleApply("settings");
   }
 
-  /** New profile for `mode`, or a copy of `sourceId` when given. */
+  /** New global profile for `mode`, or a copy of `sourceId` (same scope) when given. */
   async createProfile(mode: Mode, sourceId?: string) {
     if (!this.state.data) return;
     const source = sourceId ? this.state.data.profiles.find((profile) => profile.id === sourceId) : undefined;
-    const base = source || this.state.data.profiles[0];
+    const base = source || this.state.data.profiles.find(isGlobal) || this.state.data.profiles[0];
     const profile: Profile = {
       ...structuredClone(base),
       id: makeId(),
       name: source ? `${source.name} (copia)` : `Nuevo perfil ${MODE_LABELS[mode]}`,
       modes: source ? [...source.modes] : [mode],
     };
+    if (!source) delete profile.gameId;
     await this.commit({ ...this.state.data, profiles: [...this.state.data.profiles, profile] });
     return profile.id;
   }
 
+  /**
+   * New profile for `appid` only, starting from the profile it uses now in
+   * `mode`, and assigned to it in that mode.
+   */
+  async createGameProfile(appid: string, mode: Mode) {
+    const data = this.state.data;
+    if (!data) return;
+    const base = this.resolveProfile(data, mode, appid) || data.profiles[0];
+    const gameName = data.games[appid]?.name || this.currentGameName() || appid;
+    const profile: Profile = {
+      ...structuredClone(base),
+      id: makeId(),
+      name: `${gameName} · ${MODE_LABELS[mode]}`,
+      modes: [mode],
+      gameId: appid,
+    };
+    const games = { ...data.games };
+    const existing = games[appid] || { name: gameName, byMode: {} };
+    games[appid] = { ...existing, name: existing.name || gameName, byMode: { ...existing.byMode, [mode]: profile.id } };
+    await this.commit({ ...data, profiles: [...data.profiles, profile], games });
+    this.lastKey = "";
+    return profile.id;
+  }
+
+  /**
+   * Make `id` global (appid null) or exclusive to `appid`. Going exclusive,
+   * other games stop using it and mode defaults move to another global
+   * profile; `appid` keeps it in the modes where it uses it now.
+   */
+  async setProfileScope(id: string, appid: string | null) {
+    const data = this.state.data;
+    const target = data?.profiles.find((profile) => profile.id === id);
+    if (!data || !target) return;
+    if (!appid) {
+      const profiles = data.profiles.map((profile) => {
+        if (profile.id !== id) return profile;
+        const { gameId: _drop, ...rest } = profile;
+        return rest;
+      });
+      await this.commit({ ...data, profiles });
+      return;
+    }
+
+    const others = data.profiles.filter((profile) => profile.id !== id && isGlobal(profile));
+    if (!others.length) {
+      toaster.toast({ title: "Game Profiles", body: "Es el único perfil global: crea otro antes de hacerlo exclusivo." });
+      return;
+    }
+    const defaults = { ...data.defaults };
+    for (const mode of MODES) {
+      if (defaults[mode] !== id) continue;
+      defaults[mode] = (others.find((profile) => profile.modes.includes(mode)) || others[0]).id;
+    }
+    const games: Record<string, GameEntry> = {};
+    for (const [gameId, game] of Object.entries(data.games)) {
+      const byMode = { ...game.byMode };
+      for (const mode of MODES) if (byMode[mode] === id) delete byMode[mode];
+      games[gameId] = { ...game, byMode };
+    }
+    // Keep it where this game used it, also through the mode default.
+    const own = games[appid] || { name: this.currentGameName() || appid, byMode: {} };
+    const byMode = { ...own.byMode };
+    for (const mode of target.modes) {
+      if (this.resolveProfile(data, mode, appid)?.id === id) byMode[mode] = id;
+    }
+    games[appid] = { ...own, byMode };
+    const profiles = data.profiles.map((profile) => (profile.id === id ? { ...profile, gameId: appid } : profile));
+    await this.commit({ ...data, profiles, defaults, games });
+    this.lastKey = "";
+  }
+
   async deleteProfile(id: string) {
     const data = this.state.data;
-    if (!data || data.profiles.length <= 1) return;
+    const target = data?.profiles.find((profile) => profile.id === id);
+    if (!data || !target) return;
+    // Keep at least one global profile for the mode defaults.
+    if (isGlobal(target) && data.profiles.filter(isGlobal).length <= 1) return;
     const defaults = { ...data.defaults };
     for (const mode of ["battery", "ac", "docked"] as Mode[]) {
       if (defaults[mode] === id) {
-        const replacement = data.profiles.find((profile) => profile.id !== id && profile.modes.includes(mode));
+        const replacement = data.profiles.find(
+          (profile) => profile.id !== id && profile.modes.includes(mode) && isGlobal(profile),
+        );
         if (replacement) defaults[mode] = replacement.id;
       }
     }

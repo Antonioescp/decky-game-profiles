@@ -168,6 +168,30 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.resolve_profile(data, "battery", "123")["id"], "battery-performance")
 
 
+    def test_game_profiles_are_scoped(self):
+        raw = copy.deepcopy(store.DEFAULT_DATA)
+        raw["profiles"].append({"id": "g", "name": "Solo 1", "modes": ["battery"], "gameId": 1})
+        raw["defaults"]["battery"] = "g"  # defaults must be global
+        raw["games"] = {
+            "1": {"name": "A", "byMode": {"battery": "g"}},
+            "2": {"name": "B", "byMode": {"battery": "g"}},  # another game's profile
+        }
+        data = store.normalize_data(raw)
+        self.assertEqual(data["profiles"][-1]["gameId"], "1")
+        self.assertEqual(data["defaults"]["battery"], "battery-endurance")
+        self.assertEqual(data["games"]["1"]["byMode"], {"battery": "g"})
+        self.assertEqual(data["games"]["2"]["byMode"], {})
+        self.assertEqual(store.resolve_profile(data, "battery", "1")["id"], "g")
+        data["games"]["2"]["byMode"]["battery"] = "g"
+        self.assertEqual(store.resolve_profile(data, "battery", "2")["id"], "battery-endurance")
+        self.assertNotIn("gameId", store.normalize_profile({"id": "x", "gameId": ""}))
+
+    def test_keeps_one_global_profile(self):
+        data = store.normalize_data({"profiles": [{"id": "a", "gameId": "1"}, {"id": "b", "gameId": "2"}]})
+        self.assertNotIn("gameId", data["profiles"][0])
+        self.assertEqual(data["defaults"]["battery"], "a")
+
+
 class IntegrationTests(unittest.TestCase):
     def test_write_tdp_preserves_other_settings(self):
         with tempfile.TemporaryDirectory() as directory:
