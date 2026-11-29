@@ -553,6 +553,9 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
       )}
 
       <SectionLabel>Disponible en</SectionLabel>
+      <PanelSectionRow>
+        <div style={hint}>Solo se puede asignar en estos modos. Al quitar un modo se borran sus asignaciones en él.</div>
+      </PanelSectionRow>
       {MODES.map((target) => (
         <PanelSectionRow key={target}>
           <ToggleField
@@ -864,7 +867,10 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
             description={target === mode ? "Modo actual" : undefined}
             rgOptions={[
               { label: `Predeterminado (${profileName(data, data.defaults[target])})`, data: "" },
-              ...data.profiles.map((profile) => ({ label: profile.name, data: profile.id })),
+              // Only profiles available in this mode ("Disponible en").
+              ...data.profiles
+                .filter((profile) => profile.modes.includes(target))
+                .map((profile) => ({ label: profile.name, data: profile.id })),
             ]}
             selectedOption={game?.byMode?.[target] || ""}
             onChange={async ({ data: id }) => {

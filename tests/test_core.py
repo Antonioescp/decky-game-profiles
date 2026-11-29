@@ -3,6 +3,7 @@
 Run with: python3 -m unittest discover -s tests -v
 """
 
+import copy
 import json
 import os
 import sys
@@ -112,6 +113,15 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(profile["fsr"]["sharpness"], 5)
         self.assertEqual(len(data["profiles"]), 1)
 
+    def test_normalize_drops_assignments_outside_available_modes(self):
+        raw = copy.deepcopy(store.DEFAULT_DATA)
+        raw["profiles"][1]["modes"] = ["ac"]  # battery-performance: AC only now
+        raw["defaults"]["battery"] = "battery-performance"
+        raw["games"] = {"1": {"name": "G", "byMode": {"battery": "battery-performance", "ac": "battery-performance"}}}
+        data = store.normalize_data(raw)
+        self.assertEqual(data["games"]["1"]["byMode"], {"ac": "battery-performance"})
+        self.assertEqual(data["defaults"]["battery"], "battery-endurance")
+
     def test_roundtrip(self):
         data = store.load()
         data["defaults"]["battery"] = "battery-performance"
@@ -122,8 +132,11 @@ class StoreTests(unittest.TestCase):
         data = store.load()
         per_game = store.resolve_profile(data, "battery", "123")
         self.assertEqual(per_game["id"], data["defaults"]["battery"])
+        # A game assignment to a profile not available in the mode is skipped.
         data["games"]["123"] = {"name": "Game", "byMode": {"battery": "ac-performance"}}
-        self.assertEqual(store.resolve_profile(data, "battery", "123")["id"], "ac-performance")
+        self.assertEqual(store.resolve_profile(data, "battery", "123")["id"], data["defaults"]["battery"])
+        data["games"]["123"] = {"name": "Game", "byMode": {"battery": "battery-performance"}}
+        self.assertEqual(store.resolve_profile(data, "battery", "123")["id"], "battery-performance")
 
 
 class IntegrationTests(unittest.TestCase):

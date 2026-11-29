@@ -370,12 +370,21 @@ class Controller {
     return this.applying;
   }
 
+  /**
+   * Game assignment -> mode default -> any profile available in the mode.
+   * An assignment or default pointing at a profile not available in `mode`
+   * ("Disponible en") is skipped.
+   */
   resolveProfile(data: ProfilesData, mode: Mode, appid: string): Profile | null {
-    const game = data.games?.[appid];
-    const id = game?.byMode?.[mode] || data.defaults?.[mode];
-    const byId = data.profiles.find((profile) => profile.id === id);
-    if (byId) return byId;
-    return data.profiles.find((profile) => profile.modes.includes(mode)) || data.profiles[0] || null;
+    const available = (id: string | undefined) =>
+      data.profiles.find((profile) => profile.id === id && profile.modes.includes(mode));
+    return (
+      available(data.games?.[appid]?.byMode?.[mode]) ||
+      available(data.defaults?.[mode]) ||
+      data.profiles.find((profile) => profile.modes.includes(mode)) ||
+      data.profiles[0] ||
+      null
+    );
   }
 
   private async apply(reason: ApplyReason) {
@@ -650,10 +659,37 @@ class Controller {
 
   async updateProfile(id: string, patch: Partial<Profile>) {
     if (!this.state.data) return;
-    const profiles = this.state.data.profiles.map((profile) =>
-      profile.id === id ? { ...profile, ...patch } : profile,
-    );
-    await this.commit({ ...this.state.data, profiles });
+    let data = this.state.data;
+    const profiles = data.profiles.map((profile) => (profile.id === id ? { ...profile, ...patch } : profile));
+
+    // Modes removed from "Disponible en": drop this profile's game assignments
+    // in those modes and hand their defaults to another profile available there.
+    const before = data.profiles.find((profile) => profile.id === id);
+    const removed = patch.modes && before ? before.modes.filter((mode) => !patch.modes!.includes(mode)) : [];
+    if (removed.length) {
+      const defaults = { ...data.defaults };
+      for (const mode of removed) {
+        if (defaults[mode] !== id) continue;
+        const replacement = profiles.find((profile) => profile.id !== id && profile.modes.includes(mode));
+        if (!replacement) {
+          toaster.toast({
+            title: "Game Profiles",
+            body: `Es el único perfil disponible en ${MODE_LABELS[mode]}: crea o habilita otro antes de quitarlo.`,
+          });
+          return;
+        }
+        defaults[mode] = replacement.id;
+      }
+      const games: Record<string, GameEntry> = {};
+      for (const [appid, game] of Object.entries(data.games)) {
+        const byMode = { ...game.byMode };
+        for (const mode of removed) if (byMode[mode] === id) delete byMode[mode];
+        games[appid] = { ...game, byMode };
+      }
+      data = { ...data, defaults, games };
+    }
+
+    await this.commit({ ...data, profiles });
     this.lastKey = "";
     // Sliders fire on every tick: debounce the (expensive) apply.
     if (this.state.data.settings.autoApply) this.scheduleApply("settings");

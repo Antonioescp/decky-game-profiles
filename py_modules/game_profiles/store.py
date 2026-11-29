@@ -162,6 +162,20 @@ def normalize_data(raw):
                     entry["byMode"][mode] = value
             data["games"][str(appid)] = entry
 
+    # Respect each profile's "available in" modes: drop game assignments to a
+    # profile in a mode it is not available in, and point a mode's default at
+    # an available profile (when there is one).
+    modes_of = {profile["id"]: profile["modes"] for profile in data["profiles"]}
+    for entry in data["games"].values():
+        for mode in list(entry["byMode"]):
+            if mode not in modes_of.get(entry["byMode"][mode], ()):
+                del entry["byMode"][mode]
+    for mode in MODES:
+        if mode not in modes_of.get(data["defaults"][mode], ()):
+            replacement = next((p["id"] for p in data["profiles"] if mode in p["modes"]), None)
+            if replacement:
+                data["defaults"][mode] = replacement
+
     settings = source.get("settings") if isinstance(source.get("settings"), dict) else {}
     for key in ("autoApply", "batteryLog"):
         if isinstance(settings.get(key), bool):
@@ -203,16 +217,20 @@ def save(data):
 
 
 def resolve_profile(data, mode, appid=None):
-    """Pick the profile for a mode: per-game assignment -> global default."""
-    profile_id = None
+    """Pick the profile for a mode: per-game assignment -> global default.
+
+    Assignments to a profile not available in `mode` are skipped, matching
+    the frontend's resolveProfile.
+    """
+    candidates = []
     if appid:
         game = data.get("games", {}).get(str(appid), {})
-        profile_id = game.get("byMode", {}).get(mode)
-    if not profile_id:
-        profile_id = data.get("defaults", {}).get(mode)
-    for profile in data.get("profiles", []):
-        if profile["id"] == profile_id:
-            return profile
+        candidates.append(game.get("byMode", {}).get(mode))
+    candidates.append(data.get("defaults", {}).get(mode))
+    for profile_id in candidates:
+        for profile in data.get("profiles", []):
+            if profile_id and profile["id"] == profile_id and mode in profile["modes"]:
+                return profile
     # Fall back to any profile that declares support for this mode.
     for profile in data.get("profiles", []):
         if mode in profile["modes"]:
