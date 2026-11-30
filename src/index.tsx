@@ -26,6 +26,7 @@ import {
   FaGamepad,
   FaMinusCircle,
   FaPlug,
+  FaCommentAlt,
   FaRedoAlt,
   FaShareAlt,
   FaTimesCircle,
@@ -1548,6 +1549,29 @@ function useBatteryNow() {
   return battery;
 }
 
+/** The author's note on a shared profile, set apart so it is not missed. */
+function ShareNote({ text }: { text: string }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 8,
+        marginTop: 8,
+        padding: "8px 10px",
+        borderRadius: 4,
+        borderLeft: "3px solid #1a9fff",
+        background: "rgba(26, 159, 255, 0.10)",
+        fontSize: 14,
+        lineHeight: 1.4,
+        overflowWrap: "anywhere",
+      }}
+    >
+      <FaCommentAlt style={{ flexShrink: 0, marginTop: 3, color: "#1a9fff" }} />
+      <span>{text}</span>
+    </div>
+  );
+}
+
 /** Name, game, settings, test device and battery estimate of a shared profile. */
 function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo | null }) {
   const { profile, battery } = share;
@@ -1578,6 +1602,7 @@ function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo
           </div>
         </div>
       </div>
+      {share.notes && <ShareNote text={share.notes} />}
       <div style={{ marginTop: 6 }}>
         {settingsNotes(profile).map((note, index) => (
           <NoteChip key={index} note={note} />
@@ -1619,7 +1644,6 @@ function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo
           />
         </div>
       )}
-      {share.notes && <div style={{ ...hint, marginTop: 6, fontStyle: "italic" }}>“{share.notes}”</div>}
     </div>
   );
 }
@@ -1932,6 +1956,7 @@ function ShareRow({
   const runtime = watts && share.battery?.fullWh ? (share.battery.fullWh / watts) * 3600 : null;
   const left = watts && nowWh ? (nowWh / watts) * 3600 : null;
   const description = [
+    share.notes && `“${share.notes.length > 60 ? `${share.notes.slice(0, 57)}…` : share.notes}”`,
     !hideGame && share.game?.name,
     Boolean(votes) && (votes! > 0 ? `👍 ${votes}` : `👎 ${-votes!}`),
     share.device && (same ? `${share.device.name} ✓` : share.device.name),
