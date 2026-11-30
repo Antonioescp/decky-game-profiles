@@ -1835,11 +1835,16 @@ function ImportModal({
           />
         </>
       )}
-      <Focusable style={{ display: "flex", gap: 8, marginTop: 12 }}>
+      {issue ? (
+        // Its own row: four buttons do not fit next to Cancel and Import.
+        <Focusable style={{ display: "flex", gap: 8, marginTop: 12 }}>
+          <VoteButtons issue={issue} onLeave={closeModal} />
+        </Focusable>
+      ) : null}
+      <Focusable style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <DialogButton style={{ flex: 1 }} onClick={closeModal}>
           {t("Cancel")}
         </DialogButton>
-        {issue ? <VoteButtons issue={issue} onLeave={closeModal} /> : null}
         <DialogButton style={{ flex: 1 }} disabled={busy} onClick={confirm}>
           {t("Import")}
         </DialogButton>
