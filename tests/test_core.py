@@ -560,7 +560,7 @@ class CatalogScaleTests(unittest.TestCase):
         for issue in range(1, catalog.MAX_PER_DEVICE + 6):
             self.add(root, issue, minutes=issue)
         self.add(root, 900, minutes=15, model="Galileo")
-        catalog.write_votes(root, ["3 7", "900 2", "junk", "5 x"])
+        catalog.write_votes(root, ["3 9 2", "900 2", "4 0 3", "junk", "5 x", "6 -1"])
         catalog.build(root)
 
         entries = catalog.parse_game(Path(root, "games", "570.json").read_text(encoding="utf-8"), "570")
@@ -571,8 +571,12 @@ class CatalogScaleTests(unittest.TestCase):
         self.assertEqual(entries[0]["votes"], 7)
         self.assertEqual(entries[1]["issue"], 900)
         self.assertEqual(entries[2]["share"]["battery"]["minutes"], catalog.MAX_PER_DEVICE + 5)
-        # The shortest measurements are the ones left out.
-        self.assertNotIn(1, [entry["issue"] for entry in ally])
+        # Scores are 👍 minus 👎; a disliked profile sinks below unvoted ones and is
+        # the first to be cut, as are the shortest measurements.
+        self.assertEqual(catalog.read_votes(root), {3: 7, 900: 2, 4: -3})
+        kept = [entry["issue"] for entry in ally]
+        self.assertNotIn(4, kept)
+        self.assertNotIn(1, kept)
 
         games = catalog.parse_index(Path(root, "index.json").read_text(encoding="utf-8"))
         self.assertEqual(games[0]["count"], catalog.MAX_PER_DEVICE + 1)
@@ -581,7 +585,7 @@ class CatalogScaleTests(unittest.TestCase):
     def test_votes_and_issue_are_validated(self):
         good = share.build_share(ShareTests.PROFILE, game={"appid": "1", "name": "A"})
         document = {"format": 1, "appid": "1", "profiles": [
-            {"id": "1/12-x", "share": good, "votes": -4},
+            {"id": "1/12-x", "share": good, "votes": -4.5},
             {"id": "1/by-pr", "share": good, "votes": True},
         ]}
         entries = catalog.parse_game(json.dumps(document), "1")

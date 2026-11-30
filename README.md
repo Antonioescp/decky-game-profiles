@@ -64,10 +64,10 @@ The backend validates everything imported, with the same bounds as your own prof
 The catalog lives in [`catalog/`](catalog/) as static files served from GitHub (cached up to 5 minutes), and the plugin keeps a copy for offline use.
 
 - **With a game running:** the status section shows its best community profile. *Shared profiles* lists the rest, 5 at a time.
-- **Ranking:** your device first, then the current mode, then votes, then the time measured.
+- **Ranking:** your device first, then the current mode, then the vote score, then the time measured.
 - **Without a game:** the plugin lists your installed games that have profiles. A search box covers the whole catalog.
 - **Size cap:** at most 20 profiles per game and device are published, the best ranked, so a popular game stays light.
-- **Votes:** the 👍 reactions on a submission's issue. The import preview has a button to vote, and the workflow counts them daily.
+- **Votes:** 👍 and 👎 reactions on a submission's issue; the score is 👍 minus 👎. With GitHub connected you vote from the import preview (one vote per person); otherwise it opens the issue. The workflow re-ranks the catalog every 6 hours.
 
 *Publish to the catalog* submits the profile as a GitHub issue, in one of two ways:
 

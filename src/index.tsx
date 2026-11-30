@@ -54,6 +54,8 @@ import {
   type SdtdpSettings,
   type SharedProfile,
   type SharedProfileSettings,
+  type Vote,
+  type VoteState,
   type TdpLimits,
   isGlobal,
   usableBy,
@@ -1837,22 +1839,64 @@ function ImportModal({
         <DialogButton style={{ flex: 1 }} onClick={closeModal}>
           {t("Cancel")}
         </DialogButton>
-        {issue ? (
-          <DialogButton
-            style={{ flex: 1 }}
-            onClick={() => {
-              Navigation.NavigateToExternalWeb(issueUrl(issue));
-              closeModal?.();
-            }}
-          >
-            {t("Vote 👍 on GitHub")}
-          </DialogButton>
-        ) : null}
+        {issue ? <VoteButtons issue={issue} onLeave={closeModal} /> : null}
         <DialogButton style={{ flex: 1 }} disabled={busy} onClick={confirm}>
           {t("Import")}
         </DialogButton>
       </Focusable>
     </ModalRoot>
+  );
+}
+
+/**
+ * Vote for a catalog profile: a 👍 or 👎 on its submission issue. Signed in
+ * to GitHub, it votes from here; otherwise it opens the issue.
+ */
+function VoteButtons({ issue, onLeave }: { issue: number; onLeave?: () => void }) {
+  const state = useController();
+  const connected = state.github.status === "connected";
+  const [votes, setVotes] = useState<VoteState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    controller.votes(issue).then((result) => alive && setVotes(result));
+    return () => {
+      alive = false;
+    };
+  }, [issue, connected]);
+
+  if (!connected || !votes) {
+    return (
+      <DialogButton
+        style={{ flex: 1 }}
+        onClick={() => {
+          Navigation.NavigateToExternalWeb(issueUrl(issue));
+          onLeave?.();
+        }}
+      >
+        {votes ? `${t("Vote on GitHub")} (👍 ${votes.up} · 👎 ${votes.down})` : t("Vote on GitHub")}
+      </DialogButton>
+    );
+  }
+  const cast = async (vote: Vote) => {
+    setBusy(true);
+    const next = await controller.castVote(issue, votes, vote);
+    setBusy(false);
+    setFailed(!next);
+    if (next) setVotes(next);
+  };
+  // Highlighted like a pressed button when it is the user's vote.
+  const chosen = (vote: Vote) => (votes.mine?.vote === vote ? { background: "#1a9fff", color: "white" } : {});
+  return (
+    <>
+      <DialogButton style={{ flex: 1, ...chosen("+1") }} disabled={busy} onClick={() => cast("+1")}>
+        👍 {votes.up}
+      </DialogButton>
+      <DialogButton style={{ flex: 1, ...chosen("-1") }} disabled={busy} onClick={() => cast("-1")}>
+        {failed ? t("Could not vote") : `👎 ${votes.down}`}
+      </DialogButton>
+    </>
   );
 }
 
@@ -1884,7 +1928,7 @@ function ShareRow({
   const left = watts && nowWh ? (nowWh / watts) * 3600 : null;
   const description = [
     !hideGame && share.game?.name,
-    Boolean(votes) && `👍 ${votes}`,
+    Boolean(votes) && (votes! > 0 ? `👍 ${votes}` : `👎 ${-votes!}`),
     share.device && (same ? `${share.device.name} ✓` : share.device.name),
     watts && `${watts.toFixed(1)} W`,
     runtime !== null && t("{time} in total", { time: formatDuration(runtime) }),

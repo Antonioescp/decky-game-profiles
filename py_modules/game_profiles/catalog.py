@@ -35,10 +35,11 @@ ENTRY_ID = re.compile(r"^\d{1,20}/[a-z0-9-]{1,60}$")
 ISSUE_PREFIX = re.compile(r"^\d{1,20}/(\d{1,9})-")
 
 
-def _count(value, high):
+def _score(value, bound=MAX_VOTES):
+    """A vote score (👍 minus 👎), so it can be negative; 0 when invalid."""
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
-    return max(0, min(high, value))
+    return max(-bound, min(bound, value))
 
 
 def issue_of(entry_id):
@@ -115,7 +116,7 @@ def parse_game(text, appid):
         out.append({
             "id": entry["id"],
             "share": item,
-            "votes": _count(entry.get("votes"), MAX_VOTES),
+            "votes": _score(entry.get("votes")),
             "issue": issue_of(entry["id"]),
         })
     return out
@@ -153,7 +154,7 @@ def read_cache(directory, key):
 
 
 def read_votes(root):
-    """{issue number: votes} from votes.json; empty when missing or broken."""
+    """{issue number: score} from votes.json; empty when missing or broken."""
     try:
         with open(os.path.join(root, "votes.json"), "r", encoding="utf-8") as handle:
             raw = json.load(handle)
@@ -161,16 +162,20 @@ def read_votes(root):
         return {}
     if not isinstance(raw, dict):
         return {}
-    return {int(key): _count(value, MAX_VOTES) for key, value in raw.items() if str(key).isdigit()}
+    return {int(key): _score(value) for key, value in raw.items() if str(key).isdigit()}
 
 
 def write_votes(root, lines):
-    """votes.json from "<issue> <count>" lines (the workflow's GitHub query)."""
+    """votes.json from "<issue> <up> [<down>]" lines (the workflow's GitHub query).
+
+    The score is 👍 minus 👎, so a disliked profile sinks below unvoted ones.
+    """
     votes = {}
     for line in lines:
         parts = line.split()
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-            votes[str(int(parts[0]))] = int(parts[1])
+        if len(parts) in (2, 3) and all(part.isdigit() for part in parts):
+            down = int(parts[2]) if len(parts) == 3 else 0
+            votes[str(int(parts[0]))] = _score(int(parts[1]) - down)
     _write_json(os.path.join(root, "votes.json"), dict(sorted(votes.items(), key=lambda item: int(item[0]))))
     return votes
 

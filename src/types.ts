@@ -249,6 +249,8 @@ export interface DeviceInfo {
 
 export type ShareResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
+export type { Vote, VoteState } from "./github";
+
 export interface CatalogGame {
   appid: string;
   name: string;

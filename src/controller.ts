@@ -1171,6 +1171,39 @@ class Controller {
     return result.ok ? result : { ...result, error: t(result.error) };
   }
 
+  /** Live 👍 count of a catalog submission, and the signed-in user's vote. */
+  async votes(issue: number) {
+    const token = await this.githubToken().catch(() => null);
+    const login = this.state.github.status === "connected" ? this.state.github.login : null;
+    return github.getVotes(token, issue, token ? login : null).catch(() => null);
+  }
+
+  /**
+   * Vote `vote` on a submission, one vote per user: the same vote again takes
+   * it back, the other one replaces it. Returns the new state, or null.
+   */
+  async castVote(issue: number, current: github.VoteState, vote: github.Vote): Promise<github.VoteState | null> {
+    const token = await this.githubToken();
+    if (!token) return null;
+    const next = { ...current };
+    const count = (which: github.Vote, delta: number) => {
+      if (which === "+1") next.up = Math.max(0, next.up + delta);
+      else next.down = Math.max(0, next.down + delta);
+    };
+    if (current.mine) {
+      const removed = await github.removeVote(token, issue, current.mine.id).catch(() => false);
+      if (!removed) return null;
+      count(current.mine.vote, -1);
+      next.mine = null;
+      if (current.mine.vote === vote) return next;
+    }
+    const id = await github.addVote(token, issue, vote).catch(() => null);
+    if (!id) return next.mine === current.mine ? null : next;
+    count(vote, 1);
+    next.mine = { vote, id };
+    return next;
+  }
+
   async submissionStatus(issue: number) {
     const token = await this.githubToken().catch(() => null);
     return github.submissionStatus(token, issue).catch(() => ({ state: "unknown" as const }));

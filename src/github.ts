@@ -153,6 +153,53 @@ export async function createSubmission(token: string, title: string, body: strin
   return { ok: false, error: json?.message || `HTTP ${status}` };
 }
 
+export type Vote = "+1" | "-1";
+
+export interface VoteState {
+  up: number;
+  down: number;
+  /** The signed-in user's reaction (and its id, to take it back), if any. */
+  mine: { vote: Vote; id: number } | null;
+}
+
+/** 👍 / 👎 counts of a submission and the vote `login` gave, if any. */
+export async function getVotes(token: string | null, issue: number, login: string | null): Promise<VoteState | null> {
+  const headers = token ? auth(token) : JSON_HEADERS;
+  const { status, json } = await request(`${API}/repos/${CATALOG_REPO}/issues/${issue}`, { method: "GET", headers });
+  if (status !== 200) return null;
+  const up = Number(json?.reactions?.["+1"]) || 0;
+  const down = Number(json?.reactions?.["-1"]) || 0;
+  if (!login || !(up + down)) return { up, down, mine: null };
+  const reactions = await request(`${API}/repos/${CATALOG_REPO}/issues/${issue}/reactions?per_page=100`, {
+    method: "GET",
+    headers,
+  });
+  const own = (Array.isArray(reactions.json) ? reactions.json : []).find(
+    (reaction: any) =>
+      String(reaction?.user?.login).toLowerCase() === login.toLowerCase() &&
+      (reaction?.content === "+1" || reaction?.content === "-1"),
+  );
+  return { up, down, mine: typeof own?.id === "number" ? { vote: own.content, id: own.id } : null };
+}
+
+/** Add a 👍 or 👎 to the submission issue; returns the reaction id or null. */
+export async function addVote(token: string, issue: number, vote: Vote): Promise<number | null> {
+  const { status, json } = await request(`${API}/repos/${CATALOG_REPO}/issues/${issue}/reactions`, {
+    method: "POST",
+    headers: { ...auth(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ content: vote }),
+  });
+  return (status === 200 || status === 201) && typeof json?.id === "number" ? json.id : null;
+}
+
+export async function removeVote(token: string, issue: number, reaction: number): Promise<boolean> {
+  const { status } = await request(`${API}/repos/${CATALOG_REPO}/issues/${issue}/reactions/${reaction}`, {
+    method: "DELETE",
+    headers: auth(token),
+  });
+  return status === 204;
+}
+
 export type SubmissionStatus =
   | { state: "reviewing" }
   | { state: "published" }

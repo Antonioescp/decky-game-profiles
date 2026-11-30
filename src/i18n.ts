@@ -363,7 +363,8 @@ const ES: Record<string, string> = {
     "Ninguno de tus juegos instalados tiene perfiles todavía. Busca otros arriba.",
   "Your installed games with profiles. Search to see others.":
     "Tus juegos instalados con perfiles. Busca para ver otros.",
-  "Vote 👍 on GitHub": "Votar 👍 en GitHub",
+  "Vote on GitHub": "Votar en GitHub",
+  "Could not vote": "No se pudo votar",
   "Publishing…": "Publicando…",
   "Published in the catalog (#{issue}). It shows up within 5 minutes.":
     "Publicado en el catálogo (#{issue}). Aparecerá en menos de 5 minutos.",
