@@ -115,6 +115,8 @@ function toNote(text: string): ApplyNote {
 const LSFG_WRAPPER = "~/lsfg";
 // SimpleDeckyTDP checks for a game change every 2 s and saves right away.
 const TDP_GUARD_MS = 8000;
+const TDP_PERSIST_ATTEMPTS = 2;
+const TDP_CHECK_DELAYS_MS = [0, 500, 1500];
 const LSFG_LAUNCH_RE = /(^|\s)(~|\/home\/[^/\s]+)\/lsfg\s+(.*\s)?%command%/;
 
 /** Steam launch options of `appid`, or null when Steam does not answer. */
@@ -701,23 +703,32 @@ class Controller {
 
       const enabling = remote.enableTdpProfiles !== true;
       if (enabling) await this.callOther(["tdp"], "set_setting", "enableTdpProfiles", true);
-      const persisted = await this.callOther(["tdp"], "persist_tdp", safeTdp, profileId);
-      if (persisted.ok) {
-        const check = await this.callOther(["tdp"], "get_settings");
-        const stored = (check.result as any)?.tdpProfiles?.[profileId];
-        if (stored?.tdp === safeTdp) {
-          const extras = await this.applySdtdpExtras(sdtdp, profileId, stored);
-          const after = await this.callOther(["tdp"], "get_settings");
-          const profiles = (after.result as any)?.tdpProfiles;
-          if (after.ok && profiles && typeof profiles === "object") this.syncSdtdpPanel(profiles, enabling);
-          // With "max TDP on AC" SimpleDeckyTDP changes the TDP on purpose: leave it.
-          if (guard && !forcedMax) this.guardTdp(profileId, safeTdp, () => this.applyTdp(appid, tdp, ac, sdtdp, false));
-          const extraNote =
-            typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? ` + ${t("advanced")}` : "";
-          return done(forcedMax + extraNote);
+      // SimpleDeckyTDP saves asynchronously, and its 2 s game poll can write a
+      // stale copy over ours: look a few times, and persist once more if the
+      // value still did not stick.
+      let stored: any = null;
+      for (let attempt = 0; attempt < TDP_PERSIST_ATTEMPTS && stored?.tdp !== safeTdp; attempt++) {
+        const persisted = await this.callOther(["tdp"], "persist_tdp", safeTdp, profileId);
+        if (!persisted.ok) break;
+        for (const wait of TDP_CHECK_DELAYS_MS) {
+          if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+          const check = await this.callOther(["tdp"], "get_settings");
+          stored = (check.result as any)?.tdpProfiles?.[profileId];
+          if (stored?.tdp === safeTdp) break;
         }
-        this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId}`, "warning");
       }
+      if (stored?.tdp === safeTdp) {
+        const extras = await this.applySdtdpExtras(sdtdp, profileId, stored);
+        const after = await this.callOther(["tdp"], "get_settings");
+        const profiles = (after.result as any)?.tdpProfiles;
+        if (after.ok && profiles && typeof profiles === "object") this.syncSdtdpPanel(profiles, enabling);
+        // With "max TDP on AC" SimpleDeckyTDP changes the TDP on purpose: leave it.
+        if (guard && !forcedMax) this.guardTdp(profileId, safeTdp, () => this.applyTdp(appid, tdp, ac, sdtdp, false));
+        const extraNote =
+          typeof extras === "string" ? ` · ${extras}` : Object.keys(sdtdp || {}).length ? ` + ${t("advanced")}` : "";
+        return done(forcedMax + extraNote);
+      }
+      this.log(`SimpleDeckyTDP did not keep TDP ${safeTdp} for ${profileId} (has ${stored?.tdp})`, "warning");
       return `TDP error: ${t("SimpleDeckyTDP did not keep the TDP")}`;
     }
     // Only SimpleDeckyTDP's public RPC is used: its files are its own business.
