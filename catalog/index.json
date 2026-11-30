@@ -1,6 +1,13 @@
 {
   "format": 1,
   "games": {
+    "1446780": {
+      "count": 1,
+      "devices": [
+        "ROG Ally RC71L_RC71L"
+      ],
+      "name": "MONSTER HUNTER RISE"
+    },
     "2521380": {
       "count": 1,
       "devices": [

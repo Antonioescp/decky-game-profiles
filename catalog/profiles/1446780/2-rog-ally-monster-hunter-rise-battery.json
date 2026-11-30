@@ -1,0 +1,44 @@
+{
+  "battery": {
+    "fullWh": 31.4,
+    "minutes": 20,
+    "watts": 15.28
+  },
+  "device": {
+    "firmware": [
+      7,
+      25
+    ],
+    "model": "ROG Ally RC71L_RC71L",
+    "name": "ROG Ally"
+  },
+  "format": 1,
+  "game": {
+    "appid": "1446780",
+    "name": "MONSTER HUNTER RISE"
+  },
+  "notes": "",
+  "plugin": "0.27.1",
+  "profile": {
+    "fsr": {
+      "enabled": false,
+      "sharpness": 3
+    },
+    "lsfg": {
+      "enabled": true,
+      "flowScale": 0.8,
+      "fpsCap": 30,
+      "multiplier": 2,
+      "performanceMode": true
+    },
+    "modes": [
+      "battery"
+    ],
+    "name": "MONSTER HUNTER RISE · Battery",
+    "resolution": "1280x720",
+    "sdtdp": {
+      "gpuMode": "BATTERY"
+    },
+    "tdp": 7
+  }
+}
