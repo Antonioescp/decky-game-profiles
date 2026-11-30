@@ -14,10 +14,10 @@ import { fetchNoCors } from "@decky/api";
 import { CATALOG_REPO } from "./catalog";
 
 /**
- * Client ID of the catalog's GitHub App (public, not a secret). Empty until
- * the app exists: the plugin then only offers the browser form.
+ * Client ID of the catalog's GitHub App (public, not a secret). With it empty
+ * the plugin only offers the browser form.
  */
-export const GITHUB_APP_CLIENT_ID = "";
+export const GITHUB_APP_CLIENT_ID = "Iv23liW4DbtfJ9OJfhbM";
 export const githubConfigured = () => Boolean(GITHUB_APP_CLIENT_ID);
 
 const TIMEOUT_MS = 15000;
