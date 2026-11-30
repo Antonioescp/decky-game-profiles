@@ -1660,9 +1660,26 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
     build("");
   }, [profileId]);
 
+  /**
+   * The code with the note as typed now. The note field only rebuilds the
+   * code on blur, and Steam's on-screen keyboard may not blur it before a
+   * button is pressed, so actions rebuild it first.
+   */
+  const current = async () => {
+    const answer = await controller.exportProfile(profileId, notes);
+    if (!answer.ok) {
+      setError(answer.error);
+      return null;
+    }
+    const fresh = { share: answer.share, code: answer.code };
+    setResult(fresh);
+    return fresh;
+  };
+
   const copy = async () => {
-    if (!result) return;
-    const copied = await copyText(result.code);
+    const fresh = await current();
+    if (!fresh) return;
+    const copied = await copyText(fresh.code);
     toaster.toast({ title: "Game Profiles", body: t(copied ? "Code copied" : "Could not copy the code") });
   };
   const save = async () => {
@@ -1710,7 +1727,7 @@ function ShareModal({ profileId, closeModal }: { profileId: string; closeModal?:
             </DialogButton>
             <CatalogPublishButton
               share={result.share}
-              code={result.code}
+              current={current}
               onDone={closeModal}
               onSubmitted={setSubmission}
             />
@@ -1898,12 +1915,13 @@ function submissionTitle(share: SharedProfile) {
  */
 function CatalogPublishButton({
   share,
-  code,
+  current,
   onDone,
   onSubmitted,
 }: {
   share: SharedProfile;
-  code: string;
+  /** Rebuilds the code with the current note; null when that failed. */
+  current: () => Promise<{ share: SharedProfile; code: string } | null>;
   onDone?: () => void;
   onSubmitted: (result: { issue: number } | { error: string }) => void;
 }) {
@@ -1915,13 +1933,23 @@ function CatalogPublishButton({
       style={{ flex: 1, minWidth: 140 }}
       disabled={!share.game || busy}
       onClick={async () => {
+        setBusy(true);
+        const fresh = await current();
+        if (!fresh) {
+          setBusy(false);
+          return;
+        }
         if (!connected) {
-          Navigation.NavigateToExternalWeb(submissionUrl(code, submissionTitle(share), share.notes));
+          setBusy(false);
+          Navigation.NavigateToExternalWeb(submissionUrl(fresh.code, submissionTitle(fresh.share), fresh.share.notes));
           onDone?.();
           return;
         }
-        setBusy(true);
-        const result = await controller.publishToCatalog(code, `[profile] ${submissionTitle(share)}`, share.notes);
+        const result = await controller.publishToCatalog(
+          fresh.code,
+          `[profile] ${submissionTitle(fresh.share)}`,
+          fresh.share.notes,
+        );
         setBusy(false);
         onSubmitted(result.ok ? { issue: result.number } : { error: result.error });
       }}
