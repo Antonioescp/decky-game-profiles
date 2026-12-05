@@ -1482,6 +1482,95 @@ function BatterySection({ data }: { data: ProfilesData }) {
   );
 }
 
+/**
+ * The game page focused in Big Picture before launching it: the game being
+ * browsed, its profile for the current mode, and buttons to tune it (assign
+ * an existing profile + open its editor) and add the ~/lsfg launch prefix.
+ */
+function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
+  const appid = state.focusedGameId;
+  if (!appid) return null;
+  const name = state.focusedGameName || appid;
+  const assigned = data.games[appid]?.byMode?.[mode];
+  // Global profiles plus the ones that belong to this focused game.
+  const available = profilesFor(data, appid, mode);
+  const options = available.map((profile) => ({ label: profileLabel(profile), data: profile.id }));
+  const defaultName = profileName(data, data.defaults[mode]);
+  if (!assigned) options.unshift({ label: t("Default ({name})", { name: defaultName }), data: "" });
+
+  const check = state.focusedLsfgCheck;
+  const fixable = check?.fixable;
+  const problem = check?.problem;
+
+  return (
+    <Section id="browsing" title={t("Browsing")} defaultOpen={false}>
+      <PanelSectionRow>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <GameIcon appid={appid} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 600 }}>{name}</div>
+            <div style={{ ...hint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {t("Not launched yet. Tune it before launching.")}
+            </div>
+          </div>
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <GuardedDropdownItem
+          layout="below"
+          label={t("For this game in {mode}", { mode: t(MODE_LABELS[mode]) })}
+          description={t(
+            assigned
+              ? "Assigned to this game. Takes effect when it launches."
+              : "Uses the mode's default. Pick one to pin it to this game.",
+          )}
+          rgOptions={options}
+          selectedOption={assigned || ""}
+          onChange={async ({ data: id }) => {
+            await controller.tuneGame(appid, mode, id || null);
+          }}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          description={t("Assigns the profile this game would use, and opens its editor.")}
+          onClick={async () => {
+            const profile = controller.resolveProfile(data, mode, appid);
+            if (profile) await controller.tuneGame(appid, mode, profile.id);
+          }}
+        >
+          {t("Tune")}
+        </ButtonItem>
+      </PanelSectionRow>
+      {fixable && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={state.busy}
+            onClick={async () => {
+              await controller.fixLsfgLaunchOptions(appid);
+            }}
+          >
+            {t("Add ~/lsfg to the launch options")}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {problem && (
+        <Banner tone="warn" icon={<FaExclamationTriangle />}>
+          {t("LSFG will not work: {problem}", { problem })}
+        </Banner>
+      )}
+      {check && !problem && check.ready && (
+        <Banner tone="ok" icon={<FaCheckCircle />}>
+          {t("LSFG ready for this game: the launch option is set up.")}
+        </Banner>
+      )}
+    </Section>
+  );
+}
+
 function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   const appid = state.gameId || "default";
@@ -2442,6 +2531,7 @@ function Content() {
   return (
     <>
       <Status data={state.data} mode={mode} />
+      <Browsing data={state.data} mode={mode} />
       <QuickSwitch data={state.data} mode={mode} />
       <GameAssignments data={state.data} mode={mode} />
       <ProfileEditor data={state.data} mode={mode} />

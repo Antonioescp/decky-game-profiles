@@ -21,6 +21,7 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 - **Profiles:**
   - A profile is **global** (any game, and usable as a mode's default) or **exclusive** to one game.
   - Each game can pick its own profile for each mode; otherwise the mode's default is used.
+- **Browsing:** while a game page is focused in Big Picture, a *Browsing* section appears: pin the profile this game will use, open its editor to tune it before launching, and add the `~/lsfg` launch option when Lossless Scaling is not ready for it yet.
 - **Applying:** the plugin applies the profile when it loads, when the mode or the game changes, and when you press *Apply now*. *Apply automatically* in *Settings* turns off the automatic part.
 - **Status:**
   - Colored chips show what was applied: green when applied, yellow when a feature is off, red when a step failed.

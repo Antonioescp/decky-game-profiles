@@ -164,6 +164,9 @@ class Controller {
     mode: null,
     gameId: null,
     gameName: null,
+    focusedGameId: null,
+    focusedGameName: null,
+    focusedLsfgCheck: null,
     activeProfileId: null,
     lastResult: "Loading…",
     lastNotes: [],
@@ -235,7 +238,14 @@ class Controller {
           .catch(() => undefined);
       }
       const [data, mode] = await Promise.all([getData(), getState()]);
-      this.set({ data, mode, gameId: this.currentGameId(), gameName: this.currentGameName() });
+      this.set({
+        data,
+        mode,
+        gameId: this.currentGameId(),
+        gameName: this.currentGameName(),
+        focusedGameId: this.focusedGameId(),
+        focusedGameName: this.focusedGameName(),
+      });
       // First run: follow Steam's language, then it is a normal setting.
       if (!data.settings.language) await this.setLanguage(systemLanguage(), false);
       await this.refreshTdpLimits();
@@ -243,6 +253,7 @@ class Controller {
       await this.refreshCompat();
       this.requestApply("load");
       this.refreshLsfgCheck();
+      this.refreshFocusedLsfgCheck();
     } catch (error) {
       this.set({ lastResult: t("Could not load: {error}", { error: String(error) }) });
     }
@@ -254,6 +265,11 @@ class Controller {
         this.set({ gameId: id, gameName: this.currentGameName() });
         this.requestApply("game");
         this.refreshLsfgCheck();
+      }
+      const focusedId = this.focusedGameId();
+      if (focusedId !== this.state.focusedGameId) {
+        this.set({ focusedGameId: focusedId, focusedGameName: this.focusedGameName() });
+        this.refreshFocusedLsfgCheck();
       }
     }, 2000);
   }
@@ -283,6 +299,37 @@ class Controller {
       return app?.display_name || (app ? String(app.appid) : t("Desktop"));
     } catch {
       return "Desktop";
+    }
+  }
+
+  /**
+   * Appid of the game page focused in Big Picture. Steam keeps the current
+   * route on the focused window instance as `m_locationPathname`; game pages
+   * use `/library/app/<appid>` (or `/store/app/<appid>`). The library home
+   * `/library/home` carries no appid, so this returns null there.
+   */
+  private focusedGameId(): string | null {
+    try {
+      const win =
+        (window as any).SteamUIStore?.GetFocusedWindowInstance?.() ??
+        (Router as any).WindowStore?.GamepadUIMainWindowInstance;
+      if (!win) return null;
+      const pathname = String(win.m_locationPathname ?? "");
+      const match = pathname.match(/\/(?:library|store)\/app\/(\d+)/);
+      return match ? match[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private focusedGameName(): string | null {
+    const appid = this.focusedGameId();
+    if (!appid) return null;
+    try {
+      const overview = (window as any).appStore?.GetAppOverviewByAppID?.(Number(appid));
+      return overview?.display_name || appid;
+    } catch {
+      return appid;
     }
   }
 
@@ -770,9 +817,47 @@ class Controller {
     }
   }
 
-  /** Add the lsfg wrapper to the running game's launch options. */
-  async fixLsfgLaunchOptions(): Promise<boolean> {
-    const appid = this.currentGameId();
+  /**
+   * Lossless Scaling readiness for the game page focused in Big Picture, not
+   * the running game. Same checks as refreshLsfgCheck, scoped to the focused
+   * appid; null when no game is focused. Never throws.
+   */
+  async refreshFocusedLsfgCheck(): Promise<LsfgCheck | null> {
+    const appid = this.focusedGameId();
+    if (!appid) {
+      this.set({ focusedLsfgCheck: null });
+      return null;
+    }
+    const result = (problem: string | null, fixable = false, ready = false): LsfgCheck => {
+      const check = { appid, problem, fixable, ready };
+      if (this.focusedGameId() === appid) this.set({ focusedLsfgCheck: check });
+      return check;
+    };
+    try {
+      const installed = await this.callOther(["lsfg", "lossless"], "check_lsfg_vk_installed");
+      if (!installed.ok) return result(t("decky-lsfg-vk is not installed or not responding."));
+      if (!(installed.result as any)?.installed) {
+        return result(t("lsfg-vk is not installed. Install it from the Decky LSFG-VK plugin."));
+      }
+      const dll = await this.callOther(["lsfg", "lossless"], "check_lossless_scaling_dll");
+      if (dll.ok && !(dll.result as any)?.detected) {
+        return result(t("Lossless.dll not found. Install Lossless Scaling from Steam."));
+      }
+      const options = await readLaunchOptions(appid);
+      if (options === null) return result(null); // unknown: do not warn
+      if (!LSFG_LAUNCH_RE.test(options)) {
+        return result(t("This game does not have ~/lsfg %command% in its launch options."), true);
+      }
+      return result(null, false, true);
+    } catch (error) {
+      this.log(`focused lsfg check failed: ${error}`, "warning");
+      return result(null);
+    }
+  }
+
+  /** Add the lsfg wrapper to a game's launch options; defaults to the running game. */
+  async fixLsfgLaunchOptions(targetAppid?: string): Promise<boolean> {
+    const appid = targetAppid || this.currentGameId();
     if (appid === "default") return false;
     const options = await readLaunchOptions(appid);
     if (options === null) {
@@ -788,7 +873,9 @@ class Controller {
     }
     // Steam updates appDetailsStore asynchronously.
     await new Promise((resolve) => setTimeout(resolve, 500));
+    // Re-check the launch options for the game we just edited (running or focused).
     await this.refreshLsfgCheck();
+    if (appid === this.focusedGameId()) await this.refreshFocusedLsfgCheck();
     toaster.toast({ title: "Game Profiles", body: t("Option added. Restart the game to enable LSFG.") });
     return true;
   }
@@ -1366,6 +1453,20 @@ class Controller {
     await this.commit({ ...this.state.data, games });
     this.lastKey = "";
     if (apply) this.requestApply("settings");
+  }
+
+  /**
+   * Tune the game page focused in Big Picture: assign an existing profile to
+   * it in the current mode (the assignment takes effect when the game
+   * launches), then open its editor so the profile can be tuned. No apply
+   * here: the game is not running yet.
+   */
+  async tuneGame(appid: string, mode: Mode, id: string | null) {
+    if (!this.state.data || !id) return;
+    await this.assignGame(appid, mode, id);
+    this.setEditor({ profileId: id });
+    await this.setSectionOpen("editor", true);
+    this.lastKey = "";
   }
 }
 

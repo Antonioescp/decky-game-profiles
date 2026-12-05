@@ -127,6 +127,11 @@ export interface ControllerState {
   mode: ModeState | null;
   gameId: string | null;
   gameName: string | null;
+  /** Appid of the game page focused in Big Picture, read from the window route pathname. */
+  focusedGameId: string | null;
+  focusedGameName: string | null;
+  /** Lossless Scaling readiness for the focused game (not the running one). */
+  focusedLsfgCheck: LsfgCheck | null;
   activeProfileId: string | null;
   lastResult: string;
   lastNotes: ApplyNote[];

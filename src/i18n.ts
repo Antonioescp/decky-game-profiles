@@ -76,6 +76,18 @@ const ES: Record<string, string> = {
   "{names} are not compatible: that part of the profiles is not applied. Details in Settings → Compatibility.":
     "{names} no son compatibles: esa parte de los perfiles no se aplica. Detalles en Ajustes → Compatibilidad.",
 
+  // Browsing (focused game page)
+  Browsing: "Estás viendo",
+  "Not launched yet. Tune it before launching.":
+    "Sin lanzar todavía. Afínalo antes de lanzarlo.",
+  "Assigned to this game. Takes effect when it launches.":
+    "Asignado a este juego. Se aplica al lanzarlo.",
+  Tune: "Afinar",
+  "Assigns the profile this game would use, and opens its editor.":
+    "Asigna el perfil que este juego usaría y abre su editor.",
+  "LSFG ready for this game: the launch option is set up.":
+    "LSFG listo para este juego: la opción de lanzamiento está configurada.",
+
   // Apply notes and toasts
   "FSR unchanged (profile without TDP)": "FSR sin cambios (perfil sin TDP)",
   "{tdp} W is outside the range the firmware accepts ({min}–{max} W): SimpleDeckyTDP will apply the closest allowed value.":
