@@ -340,14 +340,34 @@ function Banner({ tone, icon, children }: { tone: "ok" | "warn"; icon: ReactNode
 function LsfgStatus() {
   const state = useController();
   const [fixing, setFixing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const check = state.lsfgCheck;
   if (!check || check.appid !== (state.gameId || "default")) return null;
   if (!check.problem) {
-    return check.ready ? (
-      <Banner tone="ok" icon={<FaCheckCircle />}>
-        {t("LSFG ready: lsfg-vk, Lossless.dll and the launch option are set up.")}
-      </Banner>
-    ) : null;
+    if (!check.ready) return null;
+    return (
+      <>
+        <Banner tone="ok" icon={<FaCheckCircle />}>
+          {t("LSFG ready: lsfg-vk, Lossless.dll and the launch option are set up.")}
+        </Banner>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={removing}
+            onClick={async () => {
+              setRemoving(true);
+              try {
+                await controller.removeLsfgLaunchOptions();
+              } finally {
+                setRemoving(false);
+              }
+            }}
+          >
+            {t("Remove ~/lsfg from the launch options")}
+          </ButtonItem>
+        </PanelSectionRow>
+      </>
+    );
   }
   return (
     <>
@@ -1489,6 +1509,8 @@ function BatterySection({ data }: { data: ProfilesData }) {
  */
 function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
+  const [fixing, setFixing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const appid = state.focusedGameId;
   if (!appid) return null;
   const name = state.focusedGameName || appid;
@@ -1548,9 +1570,14 @@ function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
         <PanelSectionRow>
           <ButtonItem
             layout="below"
-            disabled={state.busy}
+            disabled={state.busy || fixing}
             onClick={async () => {
-              await controller.fixLsfgLaunchOptions(appid);
+              setFixing(true);
+              try {
+                await controller.fixLsfgLaunchOptions(appid);
+              } finally {
+                setFixing(false);
+              }
             }}
           >
             {t("Add ~/lsfg to the launch options")}
@@ -1563,9 +1590,27 @@ function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </Banner>
       )}
       {check && !problem && check.ready && (
-        <Banner tone="ok" icon={<FaCheckCircle />}>
-          {t("LSFG ready for this game: the launch option is set up.")}
-        </Banner>
+        <>
+          <Banner tone="ok" icon={<FaCheckCircle />}>
+            {t("LSFG ready for this game: the launch option is set up.")}
+          </Banner>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={state.busy || removing}
+              onClick={async () => {
+                setRemoving(true);
+                try {
+                  await controller.removeLsfgLaunchOptions(appid);
+                } finally {
+                  setRemoving(false);
+                }
+              }}
+            >
+              {t("Remove ~/lsfg from the launch options")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
       )}
     </Section>
   );

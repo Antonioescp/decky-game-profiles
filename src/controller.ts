@@ -149,9 +149,18 @@ function readLaunchOptions(appid: string): Promise<string | null> {
 function withLsfgWrapper(options: string): string {
   const trimmed = options.trim();
   if (!trimmed) return `${LSFG_WRAPPER} %command%`;
+  // Already wrapped (single or doubled): keep as is, never insert a second copy.
+  if (LSFG_LAUNCH_RE.test(trimmed)) return trimmed;
   if (trimmed.includes("%command%")) return trimmed.replace("%command%", `${LSFG_WRAPPER} %command%`);
   // Without %command% Steam appends the options as game arguments.
   return `${LSFG_WRAPPER} %command% ${trimmed}`;
+}
+
+/** Remove the lsfg wrapper, keeping %command% and any other options. */
+function withoutLsfgWrapper(options: string): string {
+  // The match swallows %command% (and options between the wrapper and it);
+  // put them back, then tidy the whitespace left behind.
+  return options.replace(LSFG_LAUNCH_RE, "$1$3%command%").replace(/\s{2,}/g, " ").trim();
 }
 
 function makeId() {
@@ -877,6 +886,32 @@ class Controller {
     await this.refreshLsfgCheck();
     if (appid === this.focusedGameId()) await this.refreshFocusedLsfgCheck();
     toaster.toast({ title: "Game Profiles", body: t("Option added. Restart the game to enable LSFG.") });
+    return true;
+  }
+
+  /** Remove the lsfg wrapper from a game's launch options; defaults to the running game. */
+  async removeLsfgLaunchOptions(targetAppid?: string): Promise<boolean> {
+    const appid = targetAppid || this.currentGameId();
+    if (appid === "default") return false;
+    const options = await readLaunchOptions(appid);
+    if (options === null) {
+      toaster.toast({ title: "Game Profiles", body: t("Could not read the launch options") });
+      return false;
+    }
+    if (!LSFG_LAUNCH_RE.test(options)) return false; // the game does not have the wrapper
+    try {
+      (SteamClient as any).Apps.SetAppLaunchOptions(Number(appid), withoutLsfgWrapper(options));
+    } catch (error) {
+      this.log(`could not set launch options: ${error}`, "error");
+      toaster.toast({ title: "Game Profiles", body: t("Could not save the launch options") });
+      return false;
+    }
+    // Steam updates appDetailsStore asynchronously.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Re-check the launch options for the game we just edited (running or focused).
+    await this.refreshLsfgCheck();
+    if (appid === this.focusedGameId()) await this.refreshFocusedLsfgCheck();
+    toaster.toast({ title: "Game Profiles", body: t("Option removed. Restart the game to disable LSFG.") });
     return true;
   }
 

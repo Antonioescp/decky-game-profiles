@@ -71,6 +71,7 @@ const ES: Record<string, string> = {
     "LSFG listo: lsfg-vk, Lossless.dll y la opción de lanzamiento están configurados.",
   "LSFG will not work: {problem}": "LSFG no funcionará: {problem}",
   "Add ~/lsfg to the launch options": "Añadir ~/lsfg a las opciones de lanzamiento",
+  "Remove ~/lsfg from the launch options": "Quitar ~/lsfg de las opciones de lanzamiento",
   "{names} is not compatible: that part of the profiles is not applied. Details in Settings → Compatibility.":
     "{names} no es compatible: esa parte de los perfiles no se aplica. Detalles en Ajustes → Compatibilidad.",
   "{names} are not compatible: that part of the profiles is not applied. Details in Settings → Compatibility.":
@@ -110,6 +111,7 @@ const ES: Record<string, string> = {
   "Could not read the launch options": "No se pudieron leer las opciones de lanzamiento",
   "Could not save the launch options": "No se pudieron guardar las opciones de lanzamiento",
   "Option added. Restart the game to enable LSFG.": "Opción añadida. Reinicia el juego para activar LSFG.",
+  "Option removed. Restart the game to disable LSFG.": "Opción eliminada. Reinicia el juego para desactivar LSFG.",
   "Restart {game} to apply {what}.": "Reinicia {game} para aplicar {what}.",
   "the game": "el juego",
   "the resolution": "la resolución",
