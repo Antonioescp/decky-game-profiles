@@ -14,6 +14,7 @@ import {
   TextField,
   ToggleField,
   showModal,
+  staticClasses,
 } from "@decky/ui";
 import { definePlugin, toaster, useQuickAccessVisible } from "@decky/api";
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -226,31 +227,64 @@ function scrollParent(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/** Decky's view of the open plugin: its title bar (with Decky's own back button) and this panel. */
+function pluginView(element: HTMLElement | null): HTMLElement | null {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (node.querySelector(`.${staticClasses.Title}`)) return node;
+  }
+  return null;
+}
+
+/**
+ * Gamepad focus follows DOM focus in Steam's UI. Without this, the focused
+ * row unmounts on a page change and nothing in the panel has focus.
+ */
+function useFocusOnMount(ref: { current: HTMLElement | null }, when: boolean, key: unknown) {
+  useEffect(() => {
+    if (!when) return;
+    // After Steam's focus tree has registered the new elements.
+    const timer = setTimeout(() => ref.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [when, key]);
+}
+
 /**
  * A page below home: a back button with the page title, then its content.
- * B goes back too, and the footer says so; focus starts on the back button.
+ * B goes back home; focus starts on the back button.
  */
 function SubPage({ page, children }: { page: Exclude<Page, "home">; children: ReactNode }) {
   const header = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scrollParent(header.current)?.scrollTo({ top: 0 });
   }, [page]);
+  useFocusOnMount(back, true, page);
+
+  // Decky wraps the plugin in a Focusable whose B closes it, and B reaches
+  // that one first whenever focus sits outside this page (its title bar, or
+  // nowhere after a page change). So B is caught on the way down, in the
+  // capture phase, for anything inside Decky's plugin view.
+  useEffect(() => {
+    const view = pluginView(header.current);
+    const doc = header.current?.ownerDocument;
+    if (!view || !doc) return;
+    const onCancel = (event: Event) => {
+      if (!view.contains(event.target as Node)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      goHome();
+    };
+    doc.addEventListener("vgp_oncancel", onCancel, true);
+    return () => doc.removeEventListener("vgp_oncancel", onCancel, true);
+  }, []);
+
   return (
-    // onCancelButton (not onCancel) is the gamepad B handler: Steam's focus
-    // tree calls it while anything inside has focus. Stopping it keeps the
-    // QAM from treating B as unhandled and closing the panel.
-    <Focusable
-      onCancelButton={(event) => {
-        event.stopPropagation();
-        goHome();
-      }}
-      onCancelActionDescription={t("Back")}
-    >
+    <Focusable onCancelActionDescription={t("Back")}>
       <PanelSection>
         <PanelSectionRow>
           <div ref={header} style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: 4 }}>
             <DialogButton
-              preferredFocus
+              ref={back}
               onClick={goHome}
               onOKActionDescription={t("Back")}
               style={{
@@ -302,10 +336,15 @@ function NavRow({
   onOpen?: () => void;
 }) {
   const state = useController();
+  const row = useRef<HTMLDivElement>(null);
   const open = onOpen || (() => controller.setPage(page));
+  // Coming back from a page lands on the row that opened it.
+  const cameBack = state.page === "home" && state.previousPage === page;
+  useFocusOnMount(row, cameBack, state.page);
   return (
     <PanelSectionRow>
       <Field
+        ref={row}
         label={
           <div style={{ display: "flex", alignItems: "center", gap: 12, paddingLeft: FIELD_INSET, minWidth: 0 }}>
             <span style={{ display: "flex", justifyContent: "center", width: 18, flexShrink: 0, opacity: 0.8 }}>{icon}</span>
@@ -320,8 +359,6 @@ function NavRow({
         bottomSeparator="none"
         padding="compact"
         verticalAlignment="center"
-        // Coming back from a page lands on the row that opened it.
-        preferredFocus={state.page === "home" && state.previousPage === page}
         onActivate={open}
         onClick={open}
       >
