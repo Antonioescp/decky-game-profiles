@@ -8,6 +8,7 @@ used from unit tests on a desktop machine.
 import copy
 import json
 import os
+import re
 import threading
 
 import decky
@@ -168,6 +169,36 @@ def _normalize_lsfg(lsfg, multiplier, flow_scale):
     return out
 
 
+# In-game settings: what the player set in the game's own menu with this
+# profile. Notes only: nothing applies them. Every key is optional.
+GAME_PRESETS = ("very_low", "low", "medium", "high", "ultra", "custom")
+UPSCALERS = ("off", "fsr", "dlss", "xess", "other")
+UPSCALER_MODES = ("ultra_performance", "performance", "balanced", "quality", "native")
+MAX_GAME_NOTE = 60
+
+
+def normalize_game_settings(raw):
+    """Known keys with valid values only; None when nothing is set."""
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    if raw.get("preset") in GAME_PRESETS:
+        out["preset"] = raw["preset"]
+    if raw.get("upscaler") in UPSCALERS:
+        out["upscaler"] = raw["upscaler"]
+    # A mode only means something with an upscaler on.
+    if raw.get("upscalerMode") in UPSCALER_MODES and out.get("upscaler") not in (None, "off"):
+        out["upscalerMode"] = raw["upscalerMode"]
+    if isinstance(raw.get("rayTracing"), bool):
+        out["rayTracing"] = raw["rayTracing"]
+    note = raw.get("other")
+    if isinstance(note, str):
+        note = re.sub(r"[\x00-\x1f\x7f]+", " ", note).strip()[:MAX_GAME_NOTE]
+        if note:
+            out["other"] = note
+    return out or None
+
+
 def normalize_profile(raw):
     """Return a safe, complete profile dict (never raises on bad input)."""
     if not isinstance(raw, dict):
@@ -203,6 +234,9 @@ def normalize_profile(raw):
         "lsfg": _normalize_lsfg(lsfg, multiplier, flow_scale),
         "sdtdp": normalize_sdtdp(raw.get("sdtdp")),
     }
+    game_settings = normalize_game_settings(raw.get("gameSettings"))
+    if game_settings:
+        profile["gameSettings"] = game_settings
     # Scope: a profile with gameId belongs to that game only; without it, global.
     game_id = raw.get("gameId")
     if isinstance(game_id, (str, int)) and not isinstance(game_id, bool) and str(game_id).strip():

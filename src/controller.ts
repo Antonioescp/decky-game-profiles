@@ -13,6 +13,7 @@ import type {
   ApplyNote,
   BatteryPoint,
   BatterySummary,
+  FpsSummary,
   CatalogEntry,
   CatalogGame,
   CatalogResult,
@@ -61,6 +62,8 @@ const setBatteryContext = callable<[string, string, string, string], void>("set_
 const getBattery = callable<[string | null], BatterySummary | null>("get_battery");
 const getBatteryHistory = callable<[number], BatteryPoint[]>("get_battery_history");
 const resetBatteryStats = callable<[string | null], boolean>("reset_battery_stats");
+const getFps = callable<[string | null], FpsSummary | null>("get_fps");
+const resetFpsStats = callable<[string | null], boolean>("reset_fps_stats");
 const exportProfileBackend = callable<
   [string, string | null, string | null, string],
   ShareResult<{ share: SharedProfile; code: string }>
@@ -1101,8 +1104,18 @@ class Controller {
     }
   }
 
+  async fpsSummary(appid: string | null): Promise<FpsSummary | null> {
+    try {
+      return await getFps(appid);
+    } catch (error) {
+      this.log(`fps summary failed: ${error}`, "warning");
+      return null;
+    }
+  }
+
+  /** Clears a game's measurements: power and frame rate go together. */
   async resetBattery(appid: string | null) {
-    await resetBatteryStats(appid);
+    await Promise.all([resetBatteryStats(appid), resetFpsStats(appid).catch(() => false)]);
   }
 
   async updateProfile(id: string, patch: Partial<Profile>) {

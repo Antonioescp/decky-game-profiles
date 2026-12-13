@@ -1,8 +1,8 @@
 """Shared profiles: a portable description of one profile and how it did.
 
 A share holds the profile's settings plus context for whoever receives it:
-the game it was tuned for, the device it was tested on and the battery draw
-measured with it. Nothing personal goes in: no profile ids, user names,
+the game it was tuned for, the device it was tested on, and the battery draw
+and frame rate measured with it. Nothing personal goes in: no profile ids, user names,
 paths or serial numbers.
 
 Two forms, same content:
@@ -125,16 +125,19 @@ def _portable_profile(profile):
     out["name"] = _text(out["name"], MAX_NAME) or "Profile"
     if normalized.get("sdtdp"):
         out["sdtdp"] = normalized["sdtdp"]
+    if normalized.get("gameSettings"):
+        out["gameSettings"] = normalized["gameSettings"]
     return out
 
 
-def build_share(profile, game=None, device=None, battery=None, notes="", plugin=None):
+def build_share(profile, game=None, device=None, battery=None, notes="", plugin=None, fps=None):
     raw = {
         "format": FORMAT,
         "profile": _portable_profile(profile),
         "game": game,
         "device": device,
         "battery": battery,
+        "fps": fps,
         "notes": notes,
         "plugin": plugin,
     }
@@ -183,6 +186,20 @@ def _normalize_battery(raw):
     return out
 
 
+def _normalize_fps(raw):
+    if not isinstance(raw, dict):
+        return None
+    average = _number(raw.get("average"), 1, 1000)
+    minutes = _number(raw.get("minutes"), 1, 100000)
+    if average is None or minutes is None:
+        return None
+    out = {"average": round(average, 1), "minutes": int(minutes)}
+    low = _number(raw.get("low"), 0, 1000)
+    if low is not None and low <= average:
+        out["low"] = round(low, 1)
+    return out
+
+
 def normalize_share(raw):
     """A clean share from untrusted input; raises ShareError when unusable."""
     if not isinstance(raw, dict):
@@ -201,6 +218,7 @@ def normalize_share(raw):
         "game": _normalize_game(raw.get("game")),
         "device": _normalize_device(raw.get("device")),
         "battery": _normalize_battery(raw.get("battery")),
+        "fps": _normalize_fps(raw.get("fps")),
         "notes": _text(raw.get("notes"), MAX_NOTES),
         "plugin": plugin or None,
     }

@@ -12,12 +12,12 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 <p>
   <img src="docs/status.png" alt="Status: active profile, applied settings and battery runtime" width="280">
   <img src="docs/editor.png" alt="Profile editor" width="280">
-  <img src="docs/power.png" alt="System power history" width="280">
+  <img src="docs/power.png" alt="Power and FPS history" width="280">
 </p>
 
 ## Features
 
-- **Panel:** the home page shows what is applied, the profile in use and *Apply now*. Rows below open the other pages: *Edit profiles*, *This game in each mode* (with a game running), *System power*, *Shared profiles* and *Settings*. Each page has a back button, and B also goes back.
+- **Panel:** the home page shows what is applied, the profile in use and *Apply now*. Rows below open the other pages: *Edit profiles*, *This game in each mode* (with a game running), *Power and FPS*, *Shared profiles* and *Settings*. Each page has a back button, and B also goes back.
 - **Modes:** docked (an external display is connected) takes precedence over plugged in (AC), which takes precedence over battery. Changes are debounced for 2 s.
 - **Profiles:**
   - A profile is **global** (any game, and usable as a mode's default) or **exclusive** to one game.
@@ -27,11 +27,12 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 - **Status:**
   - Chips show what was applied: green when applied, grey when a feature is off (dashed when skipped), red when a step failed.
   - Below them, the active profile's runtime: on a full charge, and with the charge left now.
-- **System power:** the backend samples power every 10 s and adds it up per game and profile:
+- **Power and FPS:** the backend samples power every 10 s and adds it up per game and profile:
   - On battery it records the whole system's draw.
   - Plugged in it records the APU's draw.
 
-  The panel shows a chart, a comparison of profiles and estimated runtimes.
+  It also reads the frame rate that gamescope reports (its stats pipe, in Game Mode) while a game has the focus, and keeps per game and profile a time-weighted average and a low: the rate held 95 % of the time. Lossless Scaling frames count, since they are what is shown. The panel shows a chart, profiles compared by draw and by FPS, and estimated runtimes. *Log power and FPS* in *Settings* turns both off.
+- **In-game settings:** each profile can note what was chosen in the game's own menu: graphics preset, upscaler (FSR, DLSS, XeSS…) and its mode, ray tracing, and a short free text. They are tags only; nothing applies them. They travel with the profile when it is shared, so its FPS come with context.
 - **Expert mode:** GPU mode or clock range, CPU boost, SMT, EPP and governor (SimpleDeckyTDP); LSFG performance mode, base FPS cap, present mode, HDR, FP16, and lsfg-vk's workarounds (WSI, WOW64, Steam Deck mode, MangoHud, vkBasalt, Zink). Every option starts as *Unchanged*, so the other plugin keeps its own value until you set it.
 - **Languages:** English and Spanish. The first run follows Steam's language.
 
@@ -45,6 +46,8 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 - its game;
 - the device it was tested on;
 - the average battery draw measured with it;
+- its average and low FPS, after at least a minute of play;
+- its in-game settings tags;
 - an optional note.
 
 It contains no ids, user names or paths. Two formats carry the same content:
@@ -56,7 +59,7 @@ It contains no ids, user names or paths. Two formats carry the same content:
 
 - the settings;
 - the device it was tested on, and whether it is the same model as yours;
-- the runtime estimates;
+- the FPS, the in-game settings and the runtime estimates;
 - warnings: a TDP outside your firmware's range, a different device, or LSFG on.
 
 The backend validates everything imported, with the same bounds as your own profiles.

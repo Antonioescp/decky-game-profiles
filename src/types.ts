@@ -109,7 +109,26 @@ export interface Profile {
   sdtdp?: SdtdpSettings;
   /** Scope: the appid this profile belongs to; absent for a global profile. */
   gameId?: string;
+  /** What the player set in the game's own menu with this profile. Notes only. */
+  gameSettings?: GameSettings;
 }
+
+export type GamePreset = "very_low" | "low" | "medium" | "high" | "ultra" | "custom";
+export type Upscaler = "off" | "fsr" | "dlss" | "xess" | "other";
+export type UpscalerMode = "ultra_performance" | "performance" | "balanced" | "quality" | "native";
+
+/** In-game graphics options, as tags; every key optional. See store.normalize_game_settings. */
+export interface GameSettings {
+  preset?: GamePreset;
+  upscaler?: Upscaler;
+  /** Only with an upscaler on. */
+  upscalerMode?: UpscalerMode;
+  rayTracing?: boolean;
+  /** Anything else, short ("shadows low, textures high"). */
+  other?: string;
+}
+
+export const GAME_SETTINGS_MAX_OTHER = 60;
 
 export const isGlobal = (profile: Profile) => !profile.gameId;
 
@@ -275,6 +294,30 @@ export interface BatterySummary {
   logPath: string;
 }
 
+/** Frame rate of one game with one profile; see py_modules/game_profiles/fps.py. */
+export interface FpsEntry {
+  appid: string;
+  game: string;
+  profileId: string;
+  profile: string;
+  average: number;
+  low: number | null;
+  seconds: number;
+  lastAt: number | null;
+}
+
+export interface FpsSummary {
+  /** gamescope's stats pipe was found and is being read. */
+  available: boolean;
+  enabled: boolean;
+  /** A game has the focus and its frames are being counted. */
+  measuring: boolean;
+  /** Average of the last 3 s, while measuring. */
+  now: number | null;
+  session: { appid: string; profileId: string; profile: string; average: number; low: number | null; seconds: number } | null;
+  entries: FpsEntry[];
+}
+
 /** One (possibly averaged) battery sample for the chart. */
 export interface BatteryPoint {
   t: number;
@@ -288,7 +331,10 @@ export interface BatteryPoint {
 }
 
 /** The settings part of a shared profile (no id or scope). */
-export type SharedProfileSettings = Pick<Profile, "name" | "modes" | "tdp" | "resolution" | "fsr" | "lsfg" | "sdtdp">;
+export type SharedProfileSettings = Pick<
+  Profile,
+  "name" | "modes" | "tdp" | "resolution" | "fsr" | "lsfg" | "sdtdp" | "gameSettings"
+>;
 
 /** A profile shared between users; see py_modules/game_profiles/share.py. */
 export interface SharedProfile {
@@ -298,6 +344,8 @@ export interface SharedProfile {
   device: { model: string; name: string; firmware: [number, number] | null } | null;
   /** Average draw on battery with this profile; fullWh is the sender's battery. */
   battery: { watts: number; minutes: number; fullWh?: number } | null;
+  /** Frame rate measured with this profile; low = the rate held 95 % of the time. */
+  fps?: { average: number; low?: number; minutes: number } | null;
   notes: string;
   plugin: string | null;
 }

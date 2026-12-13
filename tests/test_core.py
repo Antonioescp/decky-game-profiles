@@ -24,7 +24,7 @@ decky_stub.DECKY_HOME = tempfile.mkdtemp(prefix="gp-home-")
 decky_stub.DECKY_USER_HOME = tempfile.mkdtemp(prefix="gp-user-")
 sys.modules.setdefault("decky", decky_stub)
 
-from game_profiles import battery, catalog, detect, limits, share, store  # noqa: E402
+from game_profiles import battery, catalog, detect, fps, limits, share, store  # noqa: E402
 
 
 class DetectionTests(unittest.TestCase):
@@ -363,6 +363,82 @@ class BatteryTests(unittest.TestCase):
         logger.sample()
         self.assertIsNone(logger.history[-1]["power"])
         self.assertTrue(logger.history[-1]["charging"])
+
+
+class FpsTests(unittest.TestCase):
+    def setUp(self):
+        self.now = [100.0]
+        self.logger = fps.FpsLogger(clock=lambda: self.now[0], wall=lambda: 0.0)
+        self.logger._flush = lambda: None
+
+    def play(self, rate, seconds, focus="1245620", step=0.25):
+        self.logger.feed("focus", focus)
+        for _ in range(int(seconds / step)):
+            self.now[0] += step
+            self.logger.feed("fps", rate)
+
+    def test_parse_line(self):
+        self.assertEqual(fps.parse_line("fps=59.94\n"), ("fps", 59.94))
+        self.assertEqual(fps.parse_line("focus=steam"), ("focus", "steam"))
+        self.assertIsNone(fps.parse_line("fps=abc"))
+        self.assertIsNone(fps.parse_line("other=1"))
+
+    def test_time_weighted_average_and_low(self):
+        self.logger.set_context("1245620", "Elden Ring", "p1", "Balanced")
+        self.play(60, 95)
+        self.play(30, 5)
+        entry = self.logger.summary("1245620")["entries"][0]
+        self.assertAlmostEqual(entry["average"], 58.5, delta=0.3)
+        self.assertEqual(entry["low"], 30.0)
+        self.assertAlmostEqual(entry["seconds"], 100, delta=1)
+
+    def test_only_games_with_focus_count(self):
+        self.logger.set_context("1245620", "Elden Ring", "p1", "Balanced")
+        self.play(120, 30, focus="steam")
+        self.assertEqual(self.logger.summary("1245620")["entries"], [])
+        self.logger.set_context("default", "", "p1", "Balanced")
+        self.play(60, 30)
+        self.assertEqual(self.logger.summary()["entries"], [])
+        self.logger.enabled = False
+        self.logger.set_context("1245620", "Elden Ring", "p1", "Balanced")
+        self.play(60, 30)
+        self.assertEqual(self.logger.summary("1245620")["entries"], [])
+
+    def test_gaps_are_not_counted(self):
+        self.logger.set_context("1245620", "Elden Ring", "p1", "Balanced")
+        self.play(60, 10)
+        self.now[0] += 600  # suspended
+        self.play(60, 10)
+        entry = self.logger.summary("1245620")["entries"][0]
+        self.assertLess(entry["seconds"], 21)
+
+    def test_share_estimate_needs_a_minute(self):
+        self.logger.set_context("1245620", "Elden Ring", "p1", "Balanced")
+        self.play(45, 30)
+        self.assertIsNone(fps.share_estimate(self.logger.profile_entries("p1", "1245620")))
+        self.play(45, 60)
+        estimate = fps.share_estimate(self.logger.profile_entries("p1", "1245620"))
+        self.assertEqual(estimate["average"], 45.0)
+        self.assertEqual(estimate["minutes"], 1)
+
+    def test_share_carries_fps_and_game_settings(self):
+        profile = store.normalize_profile({
+            "id": "x", "name": "Elden",
+            "gameSettings": {"preset": "high", "upscaler": "fsr", "upscalerMode": "balanced",
+                             "rayTracing": False, "other": "shadows low\x00", "bogus": 1},
+        })
+        built = share.build_share(profile, fps={"average": 58.4, "low": 44, "minutes": 32})
+        self.assertEqual(built["profile"]["gameSettings"], {
+            "preset": "high", "upscaler": "fsr", "upscalerMode": "balanced",
+            "rayTracing": False, "other": "shadows low",
+        })
+        self.assertEqual(built["fps"], {"average": 58.4, "low": 44.0, "minutes": 32})
+        self.assertEqual(share.decode(share.encode(built)), built)
+        # A low above the average is nonsense; an upscaler mode without an upscaler too.
+        self.assertNotIn("low", share.normalize_share({**built, "fps": {"average": 30, "low": 50, "minutes": 2}})["fps"])
+        off = store.normalize_profile({"id": "y", "gameSettings": {"upscaler": "off", "upscalerMode": "quality"}})
+        self.assertEqual(off["gameSettings"], {"upscaler": "off"})
+        self.assertNotIn("gameSettings", store.normalize_profile({"id": "z", "gameSettings": {"preset": "max"}}))
 
 
 if __name__ == "__main__":

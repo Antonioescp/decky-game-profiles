@@ -18,7 +18,7 @@ import decky
 for _stale in [name for name in list(sys.modules) if name.startswith("game_profiles")]:
     del sys.modules[_stale]
 
-from game_profiles import battery, catalog, detect, fsr, github_auth, limits, share, store
+from game_profiles import battery, catalog, detect, fps, fsr, github_auth, limits, share, store
 
 
 class Plugin:
@@ -26,6 +26,7 @@ class Plugin:
     battery = None
     _task = None
     _battery_task = None
+    fps = None
 
     # ---- data ---------------------------------------------------------
 
@@ -36,6 +37,8 @@ class Plugin:
         saved = store.save(data)
         if self.battery is not None:
             self.battery.enabled = bool(saved.get("settings", {}).get("batteryLog", True))
+        if self.fps is not None:
+            self.fps.enabled = bool(saved.get("settings", {}).get("batteryLog", True))
         return saved
 
     # ---- battery log --------------------------------------------------
@@ -43,6 +46,8 @@ class Plugin:
     async def set_battery_context(self, appid, game, profile_id, profile_name):
         if self.battery is not None:
             self.battery.set_context(appid, game, profile_id, profile_name)
+        if self.fps is not None:
+            self.fps.set_context(appid, game, profile_id, profile_name)
 
     async def get_battery(self, appid=None):
         if self.battery is None:
@@ -58,6 +63,18 @@ class Plugin:
         if self.battery is None:
             return False
         return self.battery.reset(appid)
+
+    # ---- frame rate log -----------------------------------------------
+
+    async def get_fps(self, appid=None):
+        if self.fps is None:
+            return None
+        return self.fps.summary(appid)
+
+    async def reset_fps_stats(self, appid=None):
+        if self.fps is None:
+            return False
+        return self.fps.reset(appid)
 
     async def get_state(self):
         if self.watcher is None:
@@ -99,8 +116,12 @@ class Plugin:
             battery_estimate = share.battery_estimate(
                 self.battery.battery_entries(profile_id, appid), snapshot.get("full_wh")
             )
+        fps_estimate = None
+        if self.fps is not None:
+            fps_estimate = fps.share_estimate(self.fps.profile_entries(profile_id, appid))
         return share.build_share(
             profile,
+            fps=fps_estimate,
             game=game,
             device=share.current_device(),
             battery=battery_estimate,
@@ -235,6 +256,10 @@ class Plugin:
         )
         self._task = asyncio.get_event_loop().create_task(self._watch())
         self._battery_task = asyncio.get_event_loop().create_task(self._sample_battery())
+        # Frame rate shares the power logging switch: both measure how a profile does.
+        self.fps = fps.FpsLogger()
+        self.fps.enabled = self.battery.enabled
+        self.fps.start()
 
     async def _unload(self):
         for task in (self._task, self._battery_task):
@@ -244,6 +269,8 @@ class Plugin:
         self._battery_task = None
         if self.battery is not None:
             self.battery.flush()
+        if self.fps is not None:
+            self.fps.stop()
         decky.logger.info("Game Profiles unloaded")
 
     async def _uninstall(self):

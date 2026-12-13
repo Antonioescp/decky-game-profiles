@@ -72,6 +72,12 @@ import {
   type Vote,
   type VoteState,
   type TdpLimits,
+  type FpsSummary,
+  GAME_SETTINGS_MAX_OTHER,
+  type GamePreset,
+  type GameSettings,
+  type Upscaler,
+  type UpscalerMode,
   isGlobal,
   usableBy,
 } from "./types";
@@ -275,7 +281,7 @@ const FIELD_INSET = 16;
 const PAGE_TITLES: Record<Exclude<Page, "home">, string> = {
   edit: "Edit profiles",
   game: "This game in each mode",
-  power: "System power",
+  power: "Power and FPS",
   shared: "Shared profiles",
   settings: "Settings",
 };
@@ -723,6 +729,7 @@ function CommunityMatch() {
         description={[
           best.share.profile.name,
           best.share.device && (same ? t("{device}, like yours", { device: best.share.device.name }) : best.share.device.name),
+          best.share.fps && `${Math.round(best.share.fps.average)} FPS`,
           total !== null && t("{time} in total", { time: formatDuration(total) }),
           entries.length > 1 && t("{count} more in Shared profiles", { count: entries.length - 1 }),
         ]
@@ -884,8 +891,8 @@ function Home({ data, mode }: { data: ProfilesData; mode: Mode }) {
           <NavRow
             page="power"
             icon={<FaBolt />}
-            label={t("System power")}
-            description={t("Live draw, history and profiles compared")}
+            label={t("Power and FPS")}
+            description={t("Live draw and frame rate, history, profiles compared")}
           />
         )}
         <NavRow
@@ -1423,6 +1430,8 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </PanelSection>
       )}
 
+      <GameSettingsSection key={profile.id} profile={profile} patch={patch} />
+
       <PanelSection title={t("Name and availability")}>
         <PanelSectionRow>
           <TextField
@@ -1539,6 +1548,7 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
 }
 
 const BATTERY_POLL_MS = 5000;
+const FPS_POLL_MS = 2000;
 const CHART_RANGES = [
   { label: "30 min", seconds: 1800 },
   { label: "1 h", seconds: 3600 },
@@ -1554,6 +1564,278 @@ function formatDuration(seconds: number) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+// ---- In-game settings ------------------------------------------------------
+
+const GAME_PRESET_OPTIONS: Array<{ label: string; data: GamePreset | typeof UNSET }> = [
+  { label: "Not noted", data: UNSET },
+  { label: "Very low", data: "very_low" },
+  { label: "Low", data: "low" },
+  { label: "Medium", data: "medium" },
+  { label: "High", data: "high" },
+  { label: "Ultra", data: "ultra" },
+  { label: "Custom", data: "custom" },
+];
+const UPSCALER_OPTIONS: Array<{ label: string; data: Upscaler | typeof UNSET }> = [
+  { label: "Not noted", data: UNSET },
+  { label: "Off", data: "off" },
+  { label: "FSR", data: "fsr" },
+  { label: "DLSS", data: "dlss" },
+  { label: "XeSS", data: "xess" },
+  { label: "Other", data: "other" },
+];
+const UPSCALER_MODE_OPTIONS: Array<{ label: string; data: UpscalerMode | typeof UNSET }> = [
+  { label: "Not noted", data: UNSET },
+  { label: "Ultra performance", data: "ultra_performance" },
+  { label: "Performance", data: "performance" },
+  { label: "Balanced", data: "balanced" },
+  { label: "Quality", data: "quality" },
+  { label: "Native (AA)", data: "native" },
+];
+// Like TRI_STATE, but nothing is changed here: the middle means "not noted".
+const NOTED_TRI_STATE: Array<{ label: string; data: boolean | typeof UNSET }> = [
+  { label: "Off", data: false },
+  { label: "Not noted", data: UNSET },
+  { label: "On", data: true },
+];
+
+function optionLabel<T>(options: Array<{ label: string; data: T }>, value: T | undefined) {
+  return t(options.find((option) => option.data === value)?.label ?? "");
+}
+
+/** The in-game settings as short tags, in reading order ("High preset", "FSR Balanced", …). */
+function gameSettingsTags(settings: GameSettings | undefined): string[] {
+  if (!settings) return [];
+  const tags: string[] = [];
+  if (settings.preset) tags.push(t("{preset} preset", { preset: optionLabel(GAME_PRESET_OPTIONS, settings.preset) }));
+  if (settings.upscaler === "off") tags.push(t("No upscaling"));
+  else if (settings.upscaler) {
+    const mode = settings.upscalerMode ? optionLabel(UPSCALER_MODE_OPTIONS, settings.upscalerMode) : "";
+    tags.push([optionLabel(UPSCALER_OPTIONS, settings.upscaler), mode].filter(Boolean).join(" "));
+  }
+  if (settings.rayTracing !== undefined) tags.push(t(settings.rayTracing ? "Ray tracing on" : "Ray tracing off"));
+  if (settings.other) tags.push(settings.other);
+  return tags;
+}
+
+function TagList({ tags }: { tags: string[] }) {
+  if (!tags.length) return null;
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+      {tags.map((tag, index) => (
+        <span
+          key={index}
+          style={{
+            fontSize: 11,
+            lineHeight: "16px",
+            padding: "1px 6px",
+            borderRadius: 3,
+            background: "rgba(255,255,255,0.08)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {tag}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Tags for the graphics options used in the game itself. Nothing applies
+ * them: they tell whoever gets the profile what its FPS came from.
+ */
+function GameSettingsSection({ profile, patch }: { profile: Profile; patch: (values: Partial<Profile>) => void }) {
+  const settings = profile.gameSettings ?? {};
+  const [otherDraft, setOtherDraft] = useState<string | null>(null);
+  const set = (values: Partial<GameSettings>) => {
+    const next: GameSettings = { ...settings, ...values };
+    if (!next.upscaler || next.upscaler === "off") delete next.upscalerMode;
+    (Object.keys(next) as Array<keyof GameSettings>).forEach((key) => {
+      if (next[key] === undefined) delete next[key];
+    });
+    patch({ gameSettings: Object.keys(next).length ? next : undefined });
+  };
+  const upscalerOn = Boolean(settings.upscaler && settings.upscaler !== "off");
+  return (
+    <PanelSection title={t("In-game settings")}>
+      <PanelSectionRow>
+        <div style={hint}>
+          {t(
+            "What you chose in the game's own menu with this profile. Nothing is applied: they go with the profile when you share it, next to its FPS.",
+          )}
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <GuardedDropdownItem
+          label={t("Graphics preset")}
+          rgOptions={translated(GAME_PRESET_OPTIONS)}
+          selectedOption={settings.preset ?? UNSET}
+          onChange={({ data }) => set({ preset: data === UNSET ? undefined : data })}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <GuardedDropdownItem
+          label={t("Upscaling")}
+          description={t("The game's own: FSR, DLSS, XeSS…")}
+          rgOptions={translated(UPSCALER_OPTIONS)}
+          selectedOption={settings.upscaler ?? UNSET}
+          onChange={({ data }) => set({ upscaler: data === UNSET ? undefined : data })}
+        />
+      </PanelSectionRow>
+      {upscalerOn && (
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            label={t("Upscaling mode")}
+            rgOptions={translated(UPSCALER_MODE_OPTIONS)}
+            selectedOption={settings.upscalerMode ?? UNSET}
+            onChange={({ data }) => set({ upscalerMode: data === UNSET ? undefined : data })}
+          />
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <ChoiceSlider
+          label={t("Ray tracing")}
+          options={translated(NOTED_TRI_STATE)}
+          value={settings.rayTracing ?? UNSET}
+          onChange={(data) => set({ rayTracing: data === UNSET ? undefined : data })}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <TextField
+          label={t("Other settings")}
+          description={t("Short, e.g. “shadows low, textures high”.")}
+          value={otherDraft ?? settings.other ?? ""}
+          onChange={(event) => setOtherDraft(event.currentTarget.value.slice(0, GAME_SETTINGS_MAX_OTHER))}
+          onBlur={() => {
+            if (otherDraft === null) return;
+            const other = otherDraft.trim();
+            setOtherDraft(null);
+            if (other !== (settings.other ?? "")) set({ other: other || undefined });
+          }}
+        />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+// ---- Frame rate -------------------------------------------------------------
+
+/**
+ * Live and averaged frame rate of the running game, per profile. Read from
+ * gamescope; only counted while a game has the focus.
+ */
+function FpsSection({ appid }: { appid: string }) {
+  const state = useController();
+  const visible = useQuickAccessVisible();
+  const [summary, setSummary] = useState<FpsSummary | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    let alive = true;
+    const refresh = () => controller.fpsSummary(appid).then((result) => alive && setSummary(result));
+    refresh();
+    const timer = setInterval(refresh, FPS_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [appid, visible]);
+
+  if (!summary) return null;
+  const inGame = appid !== "default";
+  const session = summary.session && summary.session.appid === appid ? summary.session : null;
+  const entries = summary.entries.filter((entry) => entry.seconds >= 60).sort((a, b) => b.average - a.average);
+  const maxFps = Math.max(0, ...entries.map((entry) => entry.average));
+  const fpsText = (value: number | null | undefined) => (value ? `${Math.round(value)}` : "—");
+  return (
+    <PanelSection title={t("Frame rate")}>
+      {!summary.available ? (
+        <PanelSectionRow>
+          <div style={hint}>{t("gamescope's statistics were not found: FPS can only be measured in Game Mode.")}</div>
+        </PanelSectionRow>
+      ) : !inGame ? (
+        <PanelSectionRow>
+          <div style={hint}>{t("Measured while a game is running, for each profile.")}</div>
+        </PanelSectionRow>
+      ) : (
+        <>
+          <PanelSectionRow>
+            <div style={{ display: "flex", gap: 6 }}>
+              <StatTile label={t("Now")} value={fpsText(summary.now)} sub="FPS" />
+              <StatTile
+                label={t("Session")}
+                value={fpsText(session?.average)}
+                sub={session ? formatDuration(session.seconds) : undefined}
+              />
+              <StatTile label={t("Low (5 %)")} value={fpsText(session?.low)} sub={t("held 95 % of the time")} />
+            </div>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <div style={{ ...hint, paddingTop: 4 }}>
+              {summary.measuring
+                ? t("Counts what is shown, Lossless Scaling frames included.")
+                : t("Paused: the game does not have the focus.")}
+            </div>
+          </PanelSectionRow>
+          {entries.map((entry) => {
+            const active = entry.profileId === state.activeProfileId;
+            const few = entry.seconds < RELIABLE_SECONDS;
+            return (
+              <PanelSectionRow key={entry.profileId}>
+                <div style={{ padding: "6px 0" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: active ? 700 : 400,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {active && <span style={{ color: BAR }}>● </span>}
+                      {entry.profile || entry.profileId}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 600, whiteSpace: "nowrap" }}>
+                      {Math.round(entry.average)} FPS
+                    </span>
+                  </div>
+                  <div style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", margin: "4px 0" }}>
+                    <div
+                      style={{
+                        width: `${maxFps > 0 ? Math.max(4, (entry.average / maxFps) * 100) : 0}%`,
+                        height: "100%",
+                        borderRadius: 2,
+                        background: BAR,
+                        opacity: few ? 0.5 : 1,
+                      }}
+                    />
+                  </div>
+                  <div style={{ ...hint, fontSize: 10 }}>
+                    {[
+                      entry.low !== null && t("low {fps}", { fps: Math.round(entry.low) }),
+                      t("{time} measured", { time: formatDuration(entry.seconds) }),
+                      few && t("little data"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </div>
+              </PanelSectionRow>
+            );
+          })}
+          {!entries.length && (
+            <PanelSectionRow>
+              <div style={hint}>{t("Play at least a minute with a profile to compare it here.")}</div>
+            </PanelSectionRow>
+          )}
+        </>
+      )}
+    </PanelSection>
+  );
 }
 
 function averageWatts(entry: { seconds: number; energyWh: number }) {
@@ -1695,17 +1977,20 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const battery = summary?.battery;
   if (!data.settings.batteryLog || !summary || !battery) {
     return (
+      <>
       <PanelSection>
         <PanelSectionRow>
           <div style={hint}>
             {!data.settings.batteryLog
-              ? t("Power logging is off. Turn on Log power in Settings to measure.")
+              ? t("Logging is off. Turn on Log power and FPS in Settings to measure.")
               : summary
                 ? t("No power sensor found.")
                 : t("Reading power…")}
           </div>
         </PanelSectionRow>
       </PanelSection>
+      {data.settings.batteryLog && <FpsSection appid={appid} />}
+      </>
     );
   }
 
@@ -1731,7 +2016,7 @@ function BatterySection({ data }: { data: ProfilesData }) {
     showModal(
       <ConfirmModal
         strTitle={t("Clear measurements")}
-        strDescription={t("The power measurements for {where} will be cleared. The CSV is not changed.", { where })}
+        strDescription={t("The power and FPS measurements for {where} will be cleared. The CSV is not changed.", { where })}
         strOKButtonText={t("Clear")}
         strCancelButtonText={t("Cancel")}
         bDestructiveWarning
@@ -1779,6 +2064,8 @@ function BatterySection({ data }: { data: ProfilesData }) {
       </PanelSectionRow>
 
       </PanelSection>
+
+      <FpsSection appid={appid} />
 
       {/* 2. Over time. */}
       <PanelSection title={t("History")}>
@@ -2108,6 +2395,31 @@ function ShareCard({ share, device }: { share: SharedProfile; device: DeviceInfo
           <NoteChip key={index} note={note} />
         ))}
       </div>
+      {gameSettingsTags(profile.gameSettings).length > 0 && (
+        <div style={{ margin: "6px 0" }}>
+          <div style={{ ...hint, marginBottom: 3 }}>{t("In-game settings")}</div>
+          <TagList tags={gameSettingsTags(profile.gameSettings)} />
+        </div>
+      )}
+      {share.fps && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+          <StatTile
+            label={t("Average FPS")}
+            value={`${Math.round(share.fps.average)}`}
+            sub={[
+              t("{time} measured", { time: formatDuration(share.fps.minutes * 60) }),
+              share.fps.minutes * 60 < RELIABLE_SECONDS && t("little data"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+          <StatTile
+            label={t("Low (5 %)")}
+            value={share.fps.low !== undefined ? `${Math.round(share.fps.low)}` : "—"}
+            sub={t("held 95 % of the time")}
+          />
+        </div>
+      )}
       <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
         <StatTile
           label={t("Tested on")}
@@ -2480,6 +2792,9 @@ function ShareRow({
     !hideGame && share.game?.name,
     Boolean(votes) && t("score {score}", { score: votes! > 0 ? `+${votes}` : `−${-votes!}` }),
     share.device && (same ? t("{device}, like yours", { device: share.device.name }) : share.device.name),
+    share.fps && `${Math.round(share.fps.average)} FPS`,
+    share.profile.gameSettings?.preset &&
+      t("{preset} preset", { preset: optionLabel(GAME_PRESET_OPTIONS, share.profile.gameSettings.preset) }),
     watts && `${watts.toFixed(1)} W`,
     runtime !== null && t("{time} in total", { time: formatDuration(runtime) }),
     left !== null && t("{time} left", { time: formatDuration(left) }),
@@ -3016,8 +3331,8 @@ function SettingsPage({ data }: { data: ProfilesData }) {
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
-            label={t("Log power")}
-            description={t("Measures power per game and profile, on battery and on the charger, to compare them.")}
+            label={t("Log power and FPS")}
+            description={t("Measures power and frame rate per game and profile, to compare them and to share them.")}
             checked={data.settings.batteryLog}
             onChange={(enabled) => controller.setBatteryLog(enabled)}
           />
