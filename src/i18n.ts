@@ -141,12 +141,8 @@ const ES: Record<string, string> = {
   Restart: "Reinicio",
   Name: "Nombre",
   Scope: "Ámbito",
-  "Only shows up in this game and cannot be a mode's default.":
-    "Solo aparece en este juego y no puede ser predeterminado de un modo.",
   "Global: can be used in any game and as a default.":
     "Global: se puede usar en cualquier juego y como predeterminado.",
-  "Global · all games": "Global · todos los juegos",
-  "Only {game}": "Solo {game}",
   "Global. To make it exclusive to a game, edit it with that game running.":
     "Global. Para hacerlo exclusivo de un juego, edítalo con ese juego abierto.",
   Performance: "Rendimiento",
@@ -425,10 +421,9 @@ const ES: Record<string, string> = {
   "Opens “{name}” in the editor. It is global: changes reach every game that uses it.": "Abre «{name}» en el editor. Es global: los cambios llegan a todos los juegos que lo usan.",
   "A copy of “{name}” only for {game}, used by it in {mode}. Opens in the editor.": "Una copia de «{name}» solo para {game}, que la usará en {mode}. Se abre en el editor.",
   // LSFG advanced options and workarounds.
-  "FIFO (VSync)": "FIFO (VSync)",
   "Mailbox": "Mailbox",
   "Present mode": "Modo de presentación",
-  "FIFO syncs to the display (lsfg-vk's default); Mailbox can run better in some games.": "FIFO se sincroniza con la pantalla (lo predeterminado de lsfg-vk); Mailbox puede rendir mejor en algunos juegos.",
+  "FIFO is VSync, lsfg-vk's default; Mailbox can run better in some games.": "FIFO es VSync, lo predeterminado de lsfg-vk; Mailbox puede rendir mejor en algunos juegos.",
   "HDR mode": "Modo HDR",
   "Only for games that support HDR.": "Solo para juegos compatibles con HDR.",
   "Disable FP16": "Desactivar FP16",
@@ -450,6 +445,10 @@ const ES: Record<string, string> = {
   "LSFG workarounds": "Workarounds de LSFG",
   "For games where LSFG misbehaves. lsfg-vk sets them when the game launches; leave them Unchanged otherwise.": "Para juegos en los que LSFG falla. lsfg-vk los aplica al iniciar el juego; si no hacen falta, déjalos en Sin cambios.",
   "This profile also sets advanced LSFG options (edited in expert mode).": "Este perfil también fija opciones avanzadas de LSFG (se editan en modo experto).",
+  "Global": "Global",
+  "This game only": "Solo este juego",
+  "Only shows up in {game} and cannot be a mode's default.": "Solo aparece en {game} y no puede ser el predeterminado de un modo.",
+  "Only shows up in {game}.": "Solo aparece en {game}.",
   // Panel pages and navigation.
   "Adds advanced SimpleDeckyTDP and LSFG options to the editor.": "Añade al editor las opciones avanzadas de SimpleDeckyTDP y LSFG.",
   "Automatic apply is off: profiles apply only from here.": "La aplicación automática está desactivada: los perfiles solo se aplican desde aquí.",

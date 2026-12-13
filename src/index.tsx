@@ -13,6 +13,7 @@ import {
   SliderField,
   TextField,
   ToggleField,
+  gamepadSliderClasses,
   showModal,
   staticClasses,
 } from "@decky/ui";
@@ -59,6 +60,7 @@ import {
   type CatalogResult,
   type DeviceInfo,
   type LsfgFlag,
+  type LsfgPresentMode,
   type LsfgSettings,
   type Mode,
   type Page,
@@ -116,6 +118,64 @@ function GuardedDropdownItem({ onChange, onMenuWillOpen, ...props }: DropdownIte
     />
   );
 }
+
+/**
+ * A short, fixed list of options (2–4, never a list that grows) as a notched
+ * slider: every option is visible at once and left/right steps through them,
+ * where a dropdown needs a menu and two presses. Longer or dynamic lists
+ * stay dropdowns.
+ */
+function ChoiceSlider<T>({
+  label,
+  description,
+  options,
+  value,
+  onChange,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  options: Array<{ label: string; data: T }>;
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const index = Math.max(
+    0,
+    options.findIndex((option) => option.data === value),
+  );
+  return (
+    <div className="gp-choice-slider">
+      <style>{CHOICE_SLIDER_CSS}</style>
+      <SliderField
+      label={label}
+      description={description}
+      min={0}
+      max={options.length - 1}
+      step={1}
+      notchCount={options.length}
+      notchLabels={options.map((option, notchIndex) => ({ notchIndex, label: option.label, value: notchIndex }))}
+      notchTicksVisible
+      value={index}
+      onChange={(next) => {
+        const option = options[next];
+        if (option && option.data !== value) onChange(option.data);
+      }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Steam centres each notch label on its notch, so the first and last ones
+ * stick out of the panel and get cut. Align those to the slider's edges.
+ */
+const CHOICE_SLIDER_CSS = (() => {
+  const notch = `.gp-choice-slider .${gamepadSliderClasses.SliderNotch}`;
+  const label = gamepadSliderClasses.SliderNotchLabel;
+  return `
+${notch}:first-child .${label} { transform: translateX(calc(50% - 12px)); text-align: left; }
+${notch}:last-child .${label} { transform: translateX(calc(-50% + 12px)); text-align: right; }
+`;
+})();
 
 function useController() {
   return useSyncExternalStore(
@@ -850,7 +910,7 @@ function Home({ data, mode }: { data: ProfilesData; mode: Mode }) {
   );
 }
 
-const UNSET = "__unset__";
+const UNSET = "__unset__" as const;
 const EPP_LABELS: Record<string, string> = {
   power: "Power saving",
   balance_power: "Balanced (power)",
@@ -871,14 +931,15 @@ const FPS_CAP_OPTIONS = [
   { label: "No limit", data: 0 },
   ...[30, 40, 45, 60].map((fps) => ({ label: `${fps} FPS`, data: fps })),
 ];
-const TRI_STATE = [
+// Unchanged sits in the middle of the slider: the neutral position between Off and On.
+const TRI_STATE: Array<{ label: string; data: boolean | typeof UNSET }> = [
+  { label: "Off", data: false },
   { label: "Unchanged", data: UNSET },
   { label: "On", data: true },
-  { label: "Off", data: false },
 ];
-const PRESENT_MODE_OPTIONS = [
+const PRESENT_MODE_OPTIONS: Array<{ label: string; data: string }> = [
+  { label: "FIFO", data: "fifo" },
   { label: "Unchanged", data: UNSET },
-  { label: "FIFO (VSync)", data: "fifo" },
   { label: "Mailbox", data: "mailbox" },
 ];
 
@@ -938,15 +999,13 @@ function LsfgFlagRow({
   const value = profile.lsfg[flag.key];
   return (
     <PanelSectionRow>
-      <GuardedDropdownItem
-        // Full width: an inline dropdown truncates "Unchanged" next to these labels.
-        layout="below"
+      <ChoiceSlider
         // Workarounds all apply on launch and their section says so; badge only the others.
         label={flag.onLaunch && !flag.workaround ? <RestartLabel>{t(text.label)}</RestartLabel> : t(text.label)}
         description={t(text.description)}
-        rgOptions={translated(TRI_STATE)}
-        selectedOption={value ?? UNSET}
-        onChange={({ data }) => {
+        options={translated(TRI_STATE)}
+        value={value ?? UNSET}
+        onChange={(data) => {
           const next: LsfgSettings = { ...profile.lsfg, [flag.key]: data === UNSET ? undefined : data };
           // As in lsfg-vk, vkBasalt cannot be disabled and forced at once.
           if (data === true && flag.key === "disableVkbasalt") next.forceVkbasalt = false;
@@ -1051,22 +1110,22 @@ function SdtdpOptions({ profile, patch }: { profile: Profile; patch: (values: Pa
       )}
       {caps.supportsCpuBoost && (
         <PanelSectionRow>
-          <GuardedDropdownItem
+          <ChoiceSlider
             label="CPU boost"
-            rgOptions={translated(TRI_STATE)}
-            selectedOption={sdtdp.cpuBoost ?? UNSET}
-            onChange={({ data: cpuBoost }) => set({ cpuBoost })}
+            options={translated(TRI_STATE)}
+            value={sdtdp.cpuBoost ?? UNSET}
+            onChange={(cpuBoost) => set({ cpuBoost: cpuBoost === UNSET ? undefined : cpuBoost })}
           />
         </PanelSectionRow>
       )}
       {caps.supportsSmt && (
         <PanelSectionRow>
-          <GuardedDropdownItem
+          <ChoiceSlider
             label="SMT"
             description={t("Turning it off halves the threads: saves power in light games.")}
-            rgOptions={translated(TRI_STATE)}
-            selectedOption={sdtdp.smt ?? UNSET}
-            onChange={({ data: smt }) => set({ smt })}
+            options={translated(TRI_STATE)}
+            value={sdtdp.smt ?? UNSET}
+            onChange={(smt) => set({ smt: smt === UNSET ? undefined : smt })}
           />
         </PanelSectionRow>
       )}
@@ -1276,11 +1335,11 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
           <>
             {!isActive && <LsfgStatus />}
             <PanelSectionRow>
-              <GuardedDropdownItem
+              <ChoiceSlider
                 label={t("Multiplier")}
-                rgOptions={MULTIPLIERS}
-                selectedOption={profile.lsfg.multiplier}
-                onChange={({ data: multiplier }) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
+                options={MULTIPLIERS}
+                value={profile.lsfg.multiplier}
+                onChange={(multiplier) => patch({ lsfg: { ...profile.lsfg, multiplier } })}
               />
             </PanelSectionRow>
             <PanelSectionRow>
@@ -1298,12 +1357,12 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             {expert && (
               <>
                 <PanelSectionRow>
-                  <GuardedDropdownItem
+                  <ChoiceSlider
                     label={t("Performance mode")}
                     description={t("Lighter model: less GPU cost, slightly lower quality.")}
-                    rgOptions={translated(TRI_STATE)}
-                    selectedOption={profile.lsfg.performanceMode ?? UNSET}
-                    onChange={({ data }) =>
+                    options={translated(TRI_STATE)}
+                    value={profile.lsfg.performanceMode ?? UNSET}
+                    onChange={(data) =>
                       patch({ lsfg: { ...profile.lsfg, performanceMode: data === UNSET ? undefined : data } })
                     }
                   />
@@ -1325,14 +1384,15 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
                   />
                 </PanelSectionRow>
                 <PanelSectionRow>
-                  <GuardedDropdownItem
-                    layout="below"
+                  <ChoiceSlider
                     label={t("Present mode")}
-                    description={t("FIFO syncs to the display (lsfg-vk's default); Mailbox can run better in some games.")}
-                    rgOptions={translated(PRESENT_MODE_OPTIONS)}
-                    selectedOption={profile.lsfg.presentMode ?? UNSET}
-                    onChange={({ data }) =>
-                      patch({ lsfg: { ...profile.lsfg, presentMode: data === UNSET ? undefined : data } })
+                    description={t("FIFO is VSync, lsfg-vk's default; Mailbox can run better in some games.")}
+                    options={translated(PRESENT_MODE_OPTIONS)}
+                    value={profile.lsfg.presentMode ?? UNSET}
+                    onChange={(data) =>
+                      patch({
+                        lsfg: { ...profile.lsfg, presentMode: data === UNSET ? undefined : (data as LsfgPresentMode) },
+                      })
                     }
                   />
                 </PanelSectionRow>
@@ -1377,20 +1437,20 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </PanelSectionRow>
         <PanelSectionRow>
           {scopeGame ? (
-            <GuardedDropdownItem
-              layout="below"
+            <ChoiceSlider
               label={t("Scope")}
-              description={t(
+              // Short notch labels; the game's name goes in the description.
+              description={
                 profile.gameId
-                  ? "Only shows up in this game and cannot be a mode's default."
-                  : "Global: can be used in any game and as a default.",
-              )}
-              rgOptions={[
-                { label: t("Global · all games"), data: "" },
-                { label: t("Only {game}", { game: gameName(data, scopeGame) }), data: scopeGame },
+                  ? t("Only shows up in {game} and cannot be a mode's default.", { game: gameName(data, scopeGame) })
+                  : t("Global: can be used in any game and as a default.")
+              }
+              options={[
+                { label: t("Global"), data: "" },
+                { label: t("This game only"), data: scopeGame },
               ]}
-              selectedOption={profile.gameId || ""}
-              onChange={({ data: appid }) => controller.setProfileScope(profile.id, appid || null)}
+              value={profile.gameId || ""}
+              onChange={(appid) => controller.setProfileScope(profile.id, appid || null)}
             />
           ) : (
             <div style={hint}>{t("Global. To make it exclusive to a game, edit it with that game running.")}</div>
@@ -2282,14 +2342,19 @@ function ImportModal({
       ))}
       {target && (
         <>
-          <GuardedDropdownItem
+          <ChoiceSlider
             label={t("Scope")}
-            rgOptions={[
-              { label: t("Global · all games"), data: "" },
-              { label: t("Only {game}", { game: String(targetName) }), data: target },
+            description={
+              scope
+                ? t("Only shows up in {game}.", { game: String(targetName) })
+                : t("Global: can be used in any game and as a default.")
+            }
+            options={[
+              { label: t("Global"), data: "" },
+              { label: t("This game only"), data: target },
             ]}
-            selectedOption={scope}
-            onChange={({ data }) => setScope(data)}
+            value={scope}
+            onChange={setScope}
           />
           <ToggleField
             label={t("Use in {game}", { game: String(targetName) })}
@@ -2934,11 +2999,11 @@ function SettingsPage({ data }: { data: ProfilesData }) {
     <>
       <PanelSection title={t("General")}>
         <PanelSectionRow>
-          <GuardedDropdownItem
+          <ChoiceSlider
             label={t("Language")}
-            rgOptions={LANGUAGES.map((language) => ({ label: language.label, data: language.value }))}
-            selectedOption={data.settings.language}
-            onChange={({ data: language }) => controller.setLanguage(language as Language)}
+            options={LANGUAGES.map((language) => ({ label: language.label, data: language.value }))}
+            value={data.settings.language as Language}
+            onChange={(language) => controller.setLanguage(language)}
           />
         </PanelSectionRow>
         <PanelSectionRow>
