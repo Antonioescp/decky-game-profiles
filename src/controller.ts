@@ -28,7 +28,7 @@ import type {
   TdpLimits,
   ViewMode,
 } from "./types";
-import { MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
+import { LSFG_FLAGS, MODES, MODE_LABELS, isGlobal, usableBy } from "./types";
 import { DEFAULT_PROFILE_NAMES, setLanguage, systemLanguage, t, type Language } from "./i18n";
 import { RULES, evaluate, usable, type CompatId, type CompatResult } from "./compat";
 import { catalogUrl } from "./catalog";
@@ -954,6 +954,12 @@ class Controller {
       extras.flow_scale = flowScale;
       if (typeof profile.lsfg.performanceMode === "boolean") extras.performance_mode = profile.lsfg.performanceMode;
       if (typeof profile.lsfg.fpsCap === "number") extras.dxvk_frame_rate = profile.lsfg.fpsCap;
+      if (profile.lsfg.presentMode) extras.experimental_present_mode = profile.lsfg.presentMode;
+      // HDR, FP16 and the workarounds, only where lsfg-vk has the field.
+      for (const flag of LSFG_FLAGS) {
+        const value = profile.lsfg[flag.key];
+        if (typeof value === "boolean" && flag.field in config) extras[flag.field] = value;
+      }
     }
     const unchanged =
       config.multiplier === multiplier && Object.entries(extras).every(([key, value]) => config[key] === value);

@@ -131,6 +131,19 @@ def normalize_sdtdp(raw):
 
 
 FPS_CAPS = (0, 30, 40, 45, 60)
+PRESENT_MODES = ("fifo", "mailbox")
+# Expert on/off options of decky-lsfg-vk (src/types.ts LSFG_FLAGS), workarounds included.
+LSFG_FLAGS = (
+    "hdrMode",
+    "noFp16",
+    "enableWsi",
+    "wow64",
+    "disableSteamDeckMode",
+    "mangohudWorkaround",
+    "disableVkbasalt",
+    "forceVkbasalt",
+    "enableZink",
+)
 
 
 def _normalize_lsfg(lsfg, multiplier, flow_scale):
@@ -144,6 +157,14 @@ def _normalize_lsfg(lsfg, multiplier, flow_scale):
         out["performanceMode"] = lsfg["performanceMode"]
     if lsfg.get("fpsCap") in FPS_CAPS and not isinstance(lsfg.get("fpsCap"), bool):
         out["fpsCap"] = int(lsfg["fpsCap"])
+    if lsfg.get("presentMode") in PRESENT_MODES:
+        out["presentMode"] = lsfg["presentMode"]
+    for key in LSFG_FLAGS:
+        if isinstance(lsfg.get(key), bool):
+            out[key] = lsfg[key]
+    # lsfg-vk treats these two as exclusive: disabling vkBasalt wins.
+    if out.get("disableVkbasalt") and out.get("forceVkbasalt"):
+        del out["forceVkbasalt"]
     return out
 
 

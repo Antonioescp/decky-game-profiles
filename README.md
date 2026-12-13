@@ -32,7 +32,7 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
   - Plugged in it records the APU's draw.
 
   The panel shows a chart, a comparison of profiles and estimated runtimes.
-- **Expert mode:** GPU mode or clock range, CPU boost, SMT, EPP and governor (SimpleDeckyTDP); LSFG performance mode and base FPS cap. Every option starts as *Unchanged*, so the other plugin keeps its own value until you set it.
+- **Expert mode:** GPU mode or clock range, CPU boost, SMT, EPP and governor (SimpleDeckyTDP); LSFG performance mode, base FPS cap, present mode, HDR, FP16, and lsfg-vk's workarounds (WSI, WOW64, Steam Deck mode, MangoHud, vkBasalt, Zink). Every option starts as *Unchanged*, so the other plugin keeps its own value until you set it.
 - **Languages:** English and Spanish. The first run follows Steam's language.
 
 ## Sharing profiles

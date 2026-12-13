@@ -47,6 +47,7 @@ import { githubConfigured } from "./github";
 import { controller } from "./controller";
 import { LANGUAGES, t, type Language } from "./i18n";
 import {
+  LSFG_FLAGS,
   MODE_LABELS,
   MODES,
   type ApplyNote,
@@ -57,6 +58,8 @@ import {
   type CatalogGame,
   type CatalogResult,
   type DeviceInfo,
+  type LsfgFlag,
+  type LsfgSettings,
   type Mode,
   type Page,
   type Profile,
@@ -873,6 +876,88 @@ const TRI_STATE = [
   { label: "On", data: true },
   { label: "Off", data: false },
 ];
+const PRESENT_MODE_OPTIONS = [
+  { label: "Unchanged", data: UNSET },
+  { label: "FIFO (VSync)", data: "fifo" },
+  { label: "Mailbox", data: "mailbox" },
+];
+
+/** Labels for lsfg-vk's on/off options, from its own panel. */
+const LSFG_FLAG_TEXT: Record<LsfgFlag["key"], { label: string; description: string }> = {
+  hdrMode: { label: "HDR mode", description: "Only for games that support HDR." },
+  noFp16: {
+    label: "Disable FP16",
+    description: "Full-precision math, for GPUs without FP16 support. Slower.",
+  },
+  enableWsi: { label: "Enable WSI", description: "Re-enables gamescope's WSI layer." },
+  wow64: {
+    label: "WOW64 for 32-bit games",
+    description: "Sets PROTON_USE_WOW64=1. With Proton GE, fixes 32-bit games that crash.",
+  },
+  disableSteamDeckMode: {
+    label: "Disable Steam Deck mode",
+    description: "Unlocks settings some games hide on a Steam Deck.",
+  },
+  mangohudWorkaround: {
+    label: "MangoHud workaround",
+    description: "A transparent MangoHud overlay. Sometimes fixes x2 in game mode.",
+  },
+  disableVkbasalt: {
+    label: "Disable vkBasalt",
+    description: "It can conflict with LSFG (ReShade, some Decky plugins).",
+  },
+  forceVkbasalt: { label: "Force vkBasalt", description: "Can fix frame pacing in game mode." },
+  enableZink: {
+    label: "Zink for OpenGL games",
+    description: "OpenGL over Vulkan. May crash or freeze some games.",
+  },
+};
+
+/** LSFG options only the expert editor shows; any of them set marks the profile as advanced. */
+const LSFG_EXPERT_KEYS: Array<keyof LsfgSettings> = [
+  "performanceMode",
+  "fpsCap",
+  "presentMode",
+  ...LSFG_FLAGS.map((flag) => flag.key),
+];
+const hasLsfgExpert = (lsfg: LsfgSettings) => LSFG_EXPERT_KEYS.some((key) => lsfg[key] !== undefined);
+
+/** One lsfg-vk on/off option: Unchanged leaves lsfg-vk's own value. */
+function LsfgFlagRow({
+  profile,
+  flag,
+  isActive,
+  patch,
+}: {
+  profile: Profile;
+  flag: LsfgFlag;
+  isActive: boolean;
+  patch: (values: Partial<Profile>) => void;
+}) {
+  const text = LSFG_FLAG_TEXT[flag.key];
+  const value = profile.lsfg[flag.key];
+  return (
+    <PanelSectionRow>
+      <GuardedDropdownItem
+        // Full width: an inline dropdown truncates "Unchanged" next to these labels.
+        layout="below"
+        // Workarounds all apply on launch and their section says so; badge only the others.
+        label={flag.onLaunch && !flag.workaround ? <RestartLabel>{t(text.label)}</RestartLabel> : t(text.label)}
+        description={t(text.description)}
+        rgOptions={translated(TRI_STATE)}
+        selectedOption={value ?? UNSET}
+        onChange={({ data }) => {
+          const next: LsfgSettings = { ...profile.lsfg, [flag.key]: data === UNSET ? undefined : data };
+          // As in lsfg-vk, vkBasalt cannot be disabled and forced at once.
+          if (data === true && flag.key === "disableVkbasalt") next.forceVkbasalt = false;
+          if (data === true && flag.key === "forceVkbasalt") next.disableVkbasalt = false;
+          patch({ lsfg: next });
+          if (isActive && flag.onLaunch && data !== UNSET && data !== value) notifyRestart(t(text.label));
+        }}
+      />
+    </PanelSectionRow>
+  );
+}
 
 /**
  * Expert: SimpleDeckyTDP's GPU / CPU options for this profile. "Unchanged"
@@ -1239,11 +1324,44 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
                     }}
                   />
                 </PanelSectionRow>
+                <PanelSectionRow>
+                  <GuardedDropdownItem
+                    layout="below"
+                    label={t("Present mode")}
+                    description={t("FIFO syncs to the display (lsfg-vk's default); Mailbox can run better in some games.")}
+                    rgOptions={translated(PRESENT_MODE_OPTIONS)}
+                    selectedOption={profile.lsfg.presentMode ?? UNSET}
+                    onChange={({ data }) =>
+                      patch({ lsfg: { ...profile.lsfg, presentMode: data === UNSET ? undefined : data } })
+                    }
+                  />
+                </PanelSectionRow>
+                {LSFG_FLAGS.filter((flag) => !flag.workaround).map((flag) => (
+                  <LsfgFlagRow key={flag.key} profile={profile} flag={flag} isActive={isActive} patch={patch} />
+                ))}
               </>
+            )}
+            {!expert && hasLsfgExpert(profile.lsfg) && (
+              <PanelSectionRow>
+                <div style={hint}>{t("This profile also sets advanced LSFG options (edited in expert mode).")}</div>
+              </PanelSectionRow>
             )}
           </>
         )}
       </PanelSection>
+
+      {expert && profile.lsfg.enabled && (
+        <PanelSection title={t("LSFG workarounds")}>
+          <PanelSectionRow>
+            <div style={hint}>
+              {t("For games where LSFG misbehaves. lsfg-vk sets them when the game launches; leave them Unchanged otherwise.")}
+            </div>
+          </PanelSectionRow>
+          {LSFG_FLAGS.filter((flag) => flag.workaround).map((flag) => (
+            <LsfgFlagRow key={flag.key} profile={profile} flag={flag} isActive={isActive} patch={patch} />
+          ))}
+        </PanelSection>
+      )}
 
       <PanelSection title={t("Name and availability")}>
         <PanelSectionRow>
@@ -1848,7 +1966,9 @@ function settingsNotes(profile: SharedProfileSettings): ApplyNote[] {
       ? { text: `LSFG x${profile.lsfg.multiplier} · ${Math.round(profile.lsfg.flowScale * 100)} %`, ok: true }
       : { text: `LSFG ${t("off")}`, ok: true, off: true },
   ];
-  if (profile.sdtdp && Object.keys(profile.sdtdp).length) notes.push({ text: t("advanced"), ok: null });
+  if ((profile.sdtdp && Object.keys(profile.sdtdp).length) || hasLsfgExpert(profile.lsfg)) {
+    notes.push({ text: t("advanced"), ok: null });
+  }
   return notes;
 }
 

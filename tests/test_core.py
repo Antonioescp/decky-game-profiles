@@ -142,6 +142,34 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn("performanceMode", lsfg)
         self.assertNotIn("fpsCap", lsfg)
 
+    def test_lsfg_advanced_options_and_workarounds(self):
+        lsfg = store.normalize_profile(
+            {
+                "id": "x",
+                "lsfg": {
+                    "enabled": True,
+                    "presentMode": "mailbox",
+                    "hdrMode": True,
+                    "noFp16": False,
+                    "wow64": True,
+                    "enableZink": False,
+                    "mangohudWorkaround": True,
+                },
+            }
+        )["lsfg"]
+        self.assertEqual(lsfg["presentMode"], "mailbox")
+        self.assertEqual((lsfg["hdrMode"], lsfg["noFp16"], lsfg["wow64"]), (True, False, True))
+        self.assertEqual((lsfg["enableZink"], lsfg["mangohudWorkaround"]), (False, True))
+        self.assertNotIn("enableWsi", lsfg)
+        # Bad values are dropped, so lsfg-vk keeps its own.
+        lsfg = store.normalize_profile({"id": "x", "lsfg": {"presentMode": "vsync", "hdrMode": "yes"}})["lsfg"]
+        self.assertNotIn("presentMode", lsfg)
+        self.assertNotIn("hdrMode", lsfg)
+        # vkBasalt cannot be both disabled and forced.
+        lsfg = store.normalize_profile({"id": "x", "lsfg": {"disableVkbasalt": True, "forceVkbasalt": True}})["lsfg"]
+        self.assertTrue(lsfg["disableVkbasalt"])
+        self.assertNotIn("forceVkbasalt", lsfg)
+
     def test_view_settings_are_validated(self):
         raw = copy.deepcopy(store.DEFAULT_DATA)
         raw["settings"] = {"viewMode": "expert", "sections": {"battery": True, "x": "nope"}}

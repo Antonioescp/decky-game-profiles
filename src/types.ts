@@ -48,7 +48,54 @@ export interface LsfgSettings {
   performanceMode?: boolean;
   /** Expert: DXVK base FPS cap (0 = none), applied at game launch; undefined leaves it. */
   fpsCap?: number;
+  /** Expert: lsfg-vk's present mode; undefined leaves it. */
+  presentMode?: LsfgPresentMode;
+  /** Expert on/off options (see LSFG_FLAGS); a missing key leaves lsfg-vk's value. */
+  hdrMode?: boolean;
+  noFp16?: boolean;
+  /** Workarounds: environment for the game, applied when it launches. */
+  wow64?: boolean;
+  disableSteamDeckMode?: boolean;
+  mangohudWorkaround?: boolean;
+  disableVkbasalt?: boolean;
+  forceVkbasalt?: boolean;
+  enableWsi?: boolean;
+  enableZink?: boolean;
 }
+
+export type LsfgPresentMode = "fifo" | "mailbox";
+
+/** An on/off lsfg-vk option of a profile: its key here and its field in lsfg-vk's config. */
+export interface LsfgFlag {
+  key: keyof Pick<
+    LsfgSettings,
+    | "hdrMode"
+    | "noFp16"
+    | "wow64"
+    | "disableSteamDeckMode"
+    | "mangohudWorkaround"
+    | "disableVkbasalt"
+    | "forceVkbasalt"
+    | "enableWsi"
+    | "enableZink"
+  >;
+  field: string;
+  /** Read by lsfg-vk's launch script, so it only takes effect when the game launches. */
+  onLaunch: boolean;
+  workaround: boolean;
+}
+
+export const LSFG_FLAGS: LsfgFlag[] = [
+  { key: "hdrMode", field: "hdr_mode", onLaunch: false, workaround: false },
+  { key: "noFp16", field: "no_fp16", onLaunch: false, workaround: false },
+  { key: "enableWsi", field: "enable_wsi", onLaunch: true, workaround: true },
+  { key: "wow64", field: "enable_wow64", onLaunch: true, workaround: true },
+  { key: "disableSteamDeckMode", field: "disable_steamdeck_mode", onLaunch: true, workaround: true },
+  { key: "mangohudWorkaround", field: "mangohud_workaround", onLaunch: true, workaround: true },
+  { key: "disableVkbasalt", field: "disable_vkbasalt", onLaunch: true, workaround: true },
+  { key: "forceVkbasalt", field: "force_enable_vkbasalt", onLaunch: true, workaround: true },
+  { key: "enableZink", field: "enable_zink", onLaunch: true, workaround: true },
+];
 
 export interface Profile {
   id: string;
