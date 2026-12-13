@@ -20,6 +20,7 @@
           "name": "ROG Ally"
         },
         "format": 1,
+        "fps": null,
         "game": {
           "appid": "2521380",
           "name": "Legacy of Kain™ Soul Reaver 1&2 Remastered"

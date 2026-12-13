@@ -20,6 +20,7 @@
           "name": "ROG Ally"
         },
         "format": 1,
+        "fps": null,
         "game": {
           "appid": "1446780",
           "name": "MONSTER HUNTER RISE"
