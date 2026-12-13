@@ -486,6 +486,9 @@ const ES: Record<string, string> = {
   "No upscaling": "Sin reescalado",
   "Ray tracing on": "Trazado de rayos activado",
   "Ray tracing off": "Trazado de rayos desactivado",
+  "Anti-Lag (experimental)": "Anti-Lag (experimental)",
+  "Mesa's AMD Anti-Lag, added to the game's launch options. Only games with Anti-Lag 2 use it, and it can be unstable.": "El AMD Anti-Lag de Mesa, añadido a las opciones de lanzamiento del juego. Solo lo usan los juegos con Anti-Lag 2 y puede ser inestable.",
+  "next launch": "al reiniciar el juego",
   // Panel pages and navigation.
   "Adds advanced SimpleDeckyTDP and LSFG options to the editor.": "Añade al editor las opciones avanzadas de SimpleDeckyTDP y LSFG.",
   "Automatic apply is off: profiles apply only from here.": "La aplicación automática está desactivada: los perfiles solo se aplican desde aquí.",

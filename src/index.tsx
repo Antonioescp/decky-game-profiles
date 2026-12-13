@@ -1249,6 +1249,19 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
 
       <PanelSection title={t("Performance")}>
         <PanelSectionRow>
+          <ToggleField
+            label={<RestartLabel>{t("Anti-Lag (experimental)")}</RestartLabel>}
+            description={t(
+              "Mesa's AMD Anti-Lag, added to the game's launch options. Only games with Anti-Lag 2 use it, and it can be unstable.",
+            )}
+            checked={Boolean(profile.antiLag)}
+            onChange={(antiLag) => {
+              patch({ antiLag: antiLag || undefined });
+              if (isActive) notifyRestart("Anti-Lag");
+            }}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
           <SliderField
             label="TDP"
             description={t("Range set in SimpleDeckyTDP: {min}–{max} W.", {
@@ -2313,6 +2326,7 @@ function settingsNotes(profile: SharedProfileSettings): ApplyNote[] {
       ? { text: `LSFG x${profile.lsfg.multiplier} · ${Math.round(profile.lsfg.flowScale * 100)} %`, ok: true }
       : { text: `LSFG ${t("off")}`, ok: true, off: true },
   ];
+  if (profile.antiLag) notes.push({ text: "Anti-Lag", ok: true });
   if ((profile.sdtdp && Object.keys(profile.sdtdp).length) || hasLsfgExpert(profile.lsfg)) {
     notes.push({ text: t("advanced"), ok: null });
   }

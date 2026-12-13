@@ -127,6 +127,8 @@ def _portable_profile(profile):
         out["sdtdp"] = normalized["sdtdp"]
     if normalized.get("gameSettings"):
         out["gameSettings"] = normalized["gameSettings"]
+    if normalized.get("antiLag"):
+        out["antiLag"] = True
     return out
 
 

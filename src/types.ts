@@ -109,6 +109,11 @@ export interface Profile {
   sdtdp?: SdtdpSettings;
   /** Scope: the appid this profile belongs to; absent for a global profile. */
   gameId?: string;
+  /**
+   * Mesa's Anti-Lag layer for the game, through its launch options
+   * (ENABLE_LAYER_MESA_ANTI_LAG=1). Off when absent; takes effect next launch.
+   */
+  antiLag?: boolean;
   /** What the player set in the game's own menu with this profile. Notes only. */
   gameSettings?: GameSettings;
 }
@@ -333,7 +338,7 @@ export interface BatteryPoint {
 /** The settings part of a shared profile (no id or scope). */
 export type SharedProfileSettings = Pick<
   Profile,
-  "name" | "modes" | "tdp" | "resolution" | "fsr" | "lsfg" | "sdtdp" | "gameSettings"
+  "name" | "modes" | "tdp" | "resolution" | "fsr" | "lsfg" | "sdtdp" | "gameSettings" | "antiLag"
 >;
 
 /** A profile shared between users; see py_modules/game_profiles/share.py. */

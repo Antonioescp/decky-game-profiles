@@ -440,6 +440,14 @@ class FpsTests(unittest.TestCase):
         self.assertEqual(off["gameSettings"], {"upscaler": "off"})
         self.assertNotIn("gameSettings", store.normalize_profile({"id": "z", "gameSettings": {"preset": "max"}}))
 
+    def test_anti_lag_is_off_unless_set(self):
+        self.assertNotIn("antiLag", store.normalize_profile({"id": "a"}))
+        self.assertNotIn("antiLag", store.normalize_profile({"id": "a", "antiLag": "yes"}))
+        on = store.normalize_profile({"id": "a", "antiLag": True})
+        self.assertTrue(on["antiLag"])
+        self.assertTrue(share.build_share(on)["profile"]["antiLag"])
+        self.assertNotIn("antiLag", share.build_share(store.normalize_profile({"id": "b"}))["profile"])
+
 
 if __name__ == "__main__":
     unittest.main()

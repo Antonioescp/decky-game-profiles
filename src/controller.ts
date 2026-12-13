@@ -167,6 +167,28 @@ function withoutLsfgWrapper(options: string): string {
   return options.replace(LSFG_LAUNCH_RE, "$1$3%command%").replace(/\s{2,}/g, " ").trim();
 }
 
+// Mesa's Anti-Lag layer (VK_AMD_anti_lag) ships off; this variable turns it
+// on for one game. Only games that use AMD Anti-Lag 2 call it.
+const ANTI_LAG_ENV = "ENABLE_LAYER_MESA_ANTI_LAG=1";
+const ANTI_LAG_RE = /(^|\s)ENABLE_LAYER_MESA_ANTI_LAG=1(?=\s|$)/g;
+
+/** Put the Anti-Lag variable in front of the command, keeping everything else. */
+export function withAntiLag(options: string): string {
+  const trimmed = options.trim();
+  if (trimmed.match(ANTI_LAG_RE)) return trimmed;
+  if (!trimmed) return `${ANTI_LAG_ENV} %command%`;
+  // An assignment at the start applies to the whole line, ~/lsfg included.
+  if (trimmed.includes("%command%")) return `${ANTI_LAG_ENV} ${trimmed}`;
+  // Without %command% Steam appends the options as game arguments.
+  return `${ANTI_LAG_ENV} %command% ${trimmed}`;
+}
+
+/** Remove the Anti-Lag variable; a bare "%command%" left behind goes too. */
+export function withoutAntiLag(options: string): string {
+  const out = options.replace(ANTI_LAG_RE, "$1").replace(/\s{2,}/g, " ").trim();
+  return out === "%command%" ? "" : out;
+}
+
 function makeId() {
   return `profile-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
 }
@@ -292,6 +314,7 @@ class Controller {
       if (focusedId !== this.state.focusedGameId) {
         this.set({ focusedGameId: focusedId, focusedGameName: this.focusedGameName() });
         this.refreshFocusedLsfgCheck();
+        this.syncFocusedAntiLag();
       }
     }, 2000);
   }
@@ -683,6 +706,20 @@ class Controller {
         notes.push(`LSFG error: ${error}`);
       }
 
+      // 2b. Anti-Lag: a launch-time variable, so it takes effect next launch.
+      if (appid !== "default") {
+        try {
+          const changed = await this.syncAntiLag(appid, Boolean(profile.antiLag));
+          if (profile.antiLag || changed) {
+            notes.push(
+              `Anti-Lag ${profile.antiLag ? "on" : "off"}${changed ? ` · ${t("next launch")}` : ""}`,
+            );
+          }
+        } catch (error) {
+          notes.push(`Anti-Lag error: ${error}`);
+        }
+      }
+
       // 3. Steam FSR filter (gamescope atoms). Only for profiles that also lower
       //    the TDP: this filter exists to recover sharpness after rendering at a
       //    lower resolution, so profiles that tune nothing must not fight with
@@ -886,6 +923,37 @@ class Controller {
     } catch (error) {
       this.log(`focused lsfg check failed: ${error}`, "warning");
       return result(null);
+    }
+  }
+
+  /**
+   * Make `appid`'s launch options match the profile's Anti-Lag switch.
+   * Returns true when they were changed (the game picks it up next launch).
+   */
+  async syncAntiLag(appid: string, enabled: boolean): Promise<boolean> {
+    if (!appid || appid === "default") return false;
+    const options = await readLaunchOptions(appid);
+    if (options === null) return false;
+    const next = enabled ? withAntiLag(options) : withoutAntiLag(options);
+    if (next === options.trim()) return false;
+    (SteamClient as any).Apps.SetAppLaunchOptions(Number(appid), next);
+    this.log(`anti-lag ${enabled ? "on" : "off"} for ${appid}`, "info");
+    return true;
+  }
+
+  /**
+   * The game page focused in Big Picture launches with the profile it
+   * resolves to now: set its Anti-Lag before Play is pressed. Never throws.
+   */
+  async syncFocusedAntiLag(): Promise<void> {
+    const appid = this.focusedGameId();
+    const { data, mode } = this.state;
+    if (!appid || !data || !mode || appid === this.currentGameId()) return;
+    try {
+      const profile = this.resolveProfile(data, mode.mode, appid);
+      if (profile) await this.syncAntiLag(appid, Boolean(profile.antiLag));
+    } catch (error) {
+      this.log(`anti-lag sync failed: ${error}`, "warning");
     }
   }
 
@@ -1156,6 +1224,7 @@ class Controller {
 
     await this.commit({ ...data, profiles });
     this.lastKey = "";
+    if ("antiLag" in patch) this.syncFocusedAntiLag();
     // Sliders fire on every tick: debounce the (expensive) apply.
     if (this.state.data.settings.autoApply) this.scheduleApply("settings");
   }

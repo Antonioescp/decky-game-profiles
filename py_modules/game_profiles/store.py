@@ -234,6 +234,9 @@ def normalize_profile(raw):
         "lsfg": _normalize_lsfg(lsfg, multiplier, flow_scale),
         "sdtdp": normalize_sdtdp(raw.get("sdtdp")),
     }
+    # Anti-Lag is off unless set: kept only when on.
+    if raw.get("antiLag") is True:
+        profile["antiLag"] = True
     game_settings = normalize_game_settings(raw.get("gameSettings"))
     if game_settings:
         profile["gameSettings"] = game_settings
