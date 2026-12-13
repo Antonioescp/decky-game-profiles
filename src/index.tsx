@@ -16,12 +16,15 @@ import {
   showModal,
 } from "@decky/ui";
 import { definePlugin, toaster, useQuickAccessVisible } from "@decky/api";
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
+  FaArrowLeft,
   FaBatteryHalf,
+  FaBolt,
   FaCheckCircle,
-  FaChevronDown,
   FaChevronRight,
+  FaClone,
+  FaCog,
   FaExclamationTriangle,
   FaGamepad,
   FaMinusCircle,
@@ -29,8 +32,12 @@ import {
   FaCommentAlt,
   FaRedoAlt,
   FaShareAlt,
+  FaSlidersH,
+  FaThumbsDown,
+  FaThumbsUp,
   FaTimesCircle,
   FaTv,
+  FaUsers,
 } from "react-icons/fa";
 import { BatteryChart } from "./BatteryChart";
 import type { CompatResult } from "./compat";
@@ -50,6 +57,7 @@ import {
   type CatalogResult,
   type DeviceInfo,
   type Mode,
+  type Page,
   type Profile,
   type ProfilesData,
   type SdtdpSettings,
@@ -172,7 +180,7 @@ function RestartBadge() {
         whiteSpace: "nowrap",
       }}
     >
-      <FaRedoAlt size={8} /> {t("Restart")}
+      <FaRedoAlt size={8} /> {t("On launch")}
     </span>
   );
 }
@@ -196,96 +204,138 @@ function notifyRestart(what: string) {
   });
 }
 
-function useSectionOpen(id: string, defaultOpen: boolean): [boolean, () => void] {
-  const state = useController();
-  const open = state.data?.settings.sections?.[id] ?? defaultOpen;
-  return [open, () => controller.setSectionOpen(id, !open)];
+// A focusable Field spans 16px past the panel content on each side (measured
+// in the QAM: field 48–348 vs content 64–332); inset its content to line up.
+const FIELD_INSET = 16;
+
+const PAGE_TITLES: Record<Exclude<Page, "home">, string> = {
+  edit: "Edit profiles",
+  game: "This game in each mode",
+  power: "System power",
+  shared: "Shared profiles",
+  settings: "Settings",
+};
+
+const goHome = () => controller.setPage("home");
+
+/** The nearest scrolling ancestor: the QAM's own scroll pane. */
+function scrollParent(element: HTMLElement | null): HTMLElement | null {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
 }
 
-/** Focusable header with a chevron; A / tap toggles. */
-// The header Field spans 16px past the panel content on each side (measured
-// in the QAM: field 48–348 vs content 64–332); inset to line up with it.
-const HEADER_INSET = 16;
+/**
+ * A page below home: a back button with the page title, then its content.
+ * B goes back too, and the footer says so; focus starts on the back button.
+ */
+function SubPage({ page, children }: { page: Exclude<Page, "home">; children: ReactNode }) {
+  const header = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollParent(header.current)?.scrollTo({ top: 0 });
+  }, [page]);
+  return (
+    // onCancelButton (not onCancel) is the gamepad B handler: Steam's focus
+    // tree calls it while anything inside has focus. Stopping it keeps the
+    // QAM from treating B as unhandled and closing the panel.
+    <Focusable
+      onCancelButton={(event) => {
+        event.stopPropagation();
+        goHome();
+      }}
+      onCancelActionDescription={t("Back")}
+    >
+      <PanelSection>
+        <PanelSectionRow>
+          <div ref={header} style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: 4 }}>
+            <DialogButton
+              preferredFocus
+              onClick={goHome}
+              onOKActionDescription={t("Back")}
+              style={{
+                width: 40,
+                minWidth: 40,
+                height: 32,
+                padding: 0,
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <FaArrowLeft />
+            </DialogButton>
+            <div
+              style={{
+                fontSize: 16,
+                fontWeight: 700,
+                color: "#fff",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {t(PAGE_TITLES[page])}
+            </div>
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+      {children}
+    </Focusable>
+  );
+}
 
-function CollapseHeader({
-  title,
-  open,
-  onToggle,
-  small,
+/** A row on home that opens a page: icon, label, what is inside, chevron. */
+function NavRow({
+  page,
+  icon,
+  label,
+  description,
+  onOpen,
 }: {
-  title: ReactNode;
-  open: boolean;
-  onToggle: () => void;
-  small?: boolean;
+  page: Exclude<Page, "home">;
+  icon: ReactNode;
+  label: string;
+  description?: string;
+  onOpen?: () => void;
 }) {
-  const text: CSSProperties = small
-    ? { fontSize: 12, fontWeight: 600, textTransform: "uppercase", opacity: 0.7 }
-    : { fontSize: 14, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5 };
+  const state = useController();
+  const open = onOpen || (() => controller.setPage(page));
   return (
     <PanelSectionRow>
       <Field
-        // Inset from the panel edge; the focus highlight still spans the row.
-        label={<span style={{ ...text, paddingLeft: HEADER_INSET }}>{title}</span>}
+        label={
+          <div style={{ display: "flex", alignItems: "center", gap: 12, paddingLeft: FIELD_INSET, minWidth: 0 }}>
+            <span style={{ display: "flex", justifyContent: "center", width: 18, flexShrink: 0, opacity: 0.8 }}>{icon}</span>
+            <span style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 15 }}>{label}</div>
+              {description && <div style={{ ...hint, fontSize: 12 }}>{description}</div>}
+            </span>
+          </div>
+        }
         focusable
         highlightOnFocus
         bottomSeparator="none"
         padding="compact"
-        onActivate={onToggle}
-        onClick={onToggle}
+        verticalAlignment="center"
+        // Coming back from a page lands on the row that opened it.
+        preferredFocus={state.page === "home" && state.previousPage === page}
+        onActivate={open}
+        onClick={open}
       >
-        <span style={{ display: "flex", opacity: 0.7, paddingRight: HEADER_INSET }}>
-          {open ? <FaChevronDown /> : <FaChevronRight />}
+        <span style={{ display: "flex", opacity: 0.6, paddingRight: FIELD_INSET }}>
+          <FaChevronRight />
         </span>
       </Field>
     </PanelSectionRow>
   );
 }
 
-/** A collapsible panel section, remembering its state in settings.sections[id]. */
-function Section({
-  id,
-  title,
-  defaultOpen = true,
-  children,
-}: {
-  id: string;
-  title: string;
-  defaultOpen?: boolean;
-  children: ReactNode;
-}) {
-  const [open, toggle] = useSectionOpen(id, defaultOpen);
-  return (
-    <PanelSection>
-      <CollapseHeader title={title} open={open} onToggle={toggle} />
-      {open && children}
-    </PanelSection>
-  );
-}
-
-/** A labelled, collapsible group inside a section. */
-function Group({
-  id,
-  title,
-  defaultOpen = true,
-  children,
-}: {
-  id: string;
-  title: string;
-  defaultOpen?: boolean;
-  children: ReactNode;
-}) {
-  const [open, toggle] = useSectionOpen(id, defaultOpen);
-  return (
-    <>
-      <CollapseHeader title={title} open={open} onToggle={toggle} small />
-      {open && children}
-    </>
-  );
-}
-
 function NoteChip({ note }: { note: ApplyNote }) {
-  const color =
-    note.ok === false ? "#ff6b6b" : note.ok === null ? "#9aa4b1" : note.off ? "#ffc107" : "#59bf40";
+  // Off is a choice, not a problem: grey like skipped (dashed), never warning yellow.
+  const color = note.ok === false ? "#ff6b6b" : note.ok === null || note.off ? "#9aa4b1" : "#59bf40";
   return (
     <span
       style={{
@@ -294,7 +344,7 @@ function NoteChip({ note }: { note: ApplyNote }) {
         margin: "0 4px 4px 0",
         borderRadius: 10,
         fontSize: 11,
-        border: `1px solid ${color}`,
+        border: `1px ${note.ok === null ? "dashed" : "solid"} ${color}`,
         color,
         whiteSpace: "nowrap",
         maxWidth: "100%",
@@ -453,7 +503,7 @@ function CompatSection() {
   const state = useController();
   const [checking, setChecking] = useState(false);
   return (
-    <Group id="compat" title={t("Compatibility")} defaultOpen={false}>
+    <PanelSection title={t("Compatibility")}>
       {state.compat.length ? (
         state.compat.map((result) => <CompatRow key={result.id} result={result} />)
       ) : (
@@ -477,7 +527,7 @@ function CompatSection() {
           {checking ? t("Checking…") : t("Check again")}
         </ButtonItem>
       </PanelSectionRow>
-    </Group>
+    </PanelSection>
   );
 }
 
@@ -532,7 +582,6 @@ function Status({ data, mode }: { data: ProfilesData; mode: Mode }) {
         </div>
       </PanelSectionRow>
       <ActiveRuntime data={data} />
-      <CommunityMatch />
       {data.profiles.find((profile) => profile.id === state.activeProfileId)?.lsfg.enabled && <LsfgStatus />}
       <CompatAlert />
     </PanelSection>
@@ -573,16 +622,13 @@ function CommunityMatch() {
         layout="below"
         description={[
           best.share.profile.name,
-          best.share.device && (same ? `${best.share.device.name} ✓` : best.share.device.name),
+          best.share.device && (same ? t("{device}, like yours", { device: best.share.device.name }) : best.share.device.name),
           total !== null && t("{time} in total", { time: formatDuration(total) }),
           entries.length > 1 && t("{count} more in Shared profiles", { count: entries.length - 1 }),
         ]
           .filter(Boolean)
           .join(" · ")}
-        onClick={() => {
-          controller.setSectionOpen("shared", true);
-          showImport(best.share, best.issue);
-        }}
+        onClick={() => showImport(best.share, best.issue)}
       >
         {t(entries.length === 1 ? "1 community profile for this game" : "{count} community profiles for this game", {
           count: entries.length,
@@ -671,7 +717,7 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const selected = inGame ? assigned || "" : data.defaults[mode];
 
   return (
-    <Section id="profile" title={t("Profile")}>
+    <PanelSection title={t("Profile in use")}>
       <PanelSectionRow>
         <GuardedDropdownItem
           layout="below"
@@ -693,11 +739,74 @@ function QuickSwitch({ data, mode }: { data: ProfilesData; mode: Mode }) {
         />
       </PanelSectionRow>
       <PanelSectionRow>
-        <ButtonItem layout="below" onClick={() => controller.requestApply("manual")} disabled={state.busy}>
+        <ButtonItem
+          layout="below"
+          description={data.settings.autoApply ? undefined : t("Automatic apply is off: profiles apply only from here.")}
+          onClick={() => controller.requestApply("manual")}
+          disabled={state.busy}
+        >
           {state.busy ? t("Applying…") : t("Apply now")}
         </ButtonItem>
       </PanelSectionRow>
-    </Section>
+      <CommunityMatch />
+    </PanelSection>
+  );
+}
+
+/** Home: what is applied now, the profile to use, and links to every other page. */
+function Home({ data, mode }: { data: ProfilesData; mode: Mode }) {
+  const state = useController();
+  const inGame = Boolean(state.gameId && state.gameId !== "default");
+  const settings = data.settings;
+  return (
+    <>
+      <Status data={data} mode={mode} />
+      <Browsing data={data} mode={mode} />
+      <QuickSwitch data={data} mode={mode} />
+      <PanelSection>
+        <NavRow
+          page="edit"
+          icon={<FaSlidersH />}
+          label={t("Edit profiles")}
+          description={t("TDP, display, frame generation; create and share")}
+          // From home the editor opens on the profile in use.
+          onOpen={() => controller.setPage("edit", null)}
+        />
+        {inGame && (
+          <NavRow
+            page="game"
+            icon={<FaGamepad />}
+            label={t("This game in each mode")}
+            description={t("Its profile on battery, plugged in and docked")}
+          />
+        )}
+        {settings.batteryLog && (
+          <NavRow
+            page="power"
+            icon={<FaBolt />}
+            label={t("System power")}
+            description={t("Live draw, history and profiles compared")}
+          />
+        )}
+        <NavRow
+          page="shared"
+          icon={<FaUsers />}
+          label={t("Shared profiles")}
+          description={t("Community catalog, codes and files")}
+        />
+        <NavRow
+          page="settings"
+          icon={<FaCog />}
+          label={t("Settings")}
+          description={[
+            t(settings.autoApply ? "Applies automatically" : "Automatic apply off"),
+            settings.viewMode === "expert" && t("Expert mode"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+      </PanelSection>
+    </>
   );
 }
 
@@ -882,7 +991,10 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const [tdpDraft, setTdpDraft] = useState<number | null>(null);
   // Outside a game every profile can be edited; in a game, the global ones and its own.
   const runningGame = state.gameId && state.gameId !== "default" ? state.gameId : null;
-  const editable = runningGame ? data.profiles.filter((item) => usableBy(item, runningGame)) : data.profiles;
+  // The profile asked for (e.g. from Selected game) is listed even when it belongs to another game.
+  const editable = runningGame
+    ? data.profiles.filter((item) => usableBy(item, runningGame) || item.id === editingId)
+    : data.profiles;
   const profile =
     editable.find((item) => item.id === editingId) ||
     editable.find((item) => item.id === state.activeProfileId) ||
@@ -924,66 +1036,30 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
     );
 
   return (
-    <Section id="editor" title={t("Edit profile")} defaultOpen={false}>
-      <PanelSectionRow>
-        <GuardedDropdownItem
-          layout="below"
-          label={t("Profile")}
-          description={[isActive && t("Active now: changes apply immediately."), profileUsage(data, profile.id)]
-            .filter(Boolean)
-            .join(" ")}
-          rgOptions={editable
-            .map((item) => {
+    <>
+      <PanelSection>
+        <PanelSectionRow>
+          <GuardedDropdownItem
+            layout="below"
+            label={t("Profile to edit")}
+            description={[isActive && t("In use now: changes apply immediately."), profileUsage(data, profile.id)]
+              .filter(Boolean)
+              .join(" ")}
+            rgOptions={editable.map((item) => {
               // Outside the profile's own game, name the game it belongs to.
               const base =
                 item.gameId && item.gameId !== runningGame
                   ? `${item.name} · ${gameName(data, item.gameId)}`
                   : profileLabel(item);
-              return { label: item.id === state.activeProfileId ? `${base} (${t("active")})` : base, data: item.id };
+              return { label: item.id === state.activeProfileId ? `${base} (${t("in use")})` : base, data: item.id };
             })}
-          selectedOption={profile.id}
-          onChange={({ data: id }) => setEditingId(id)}
-        />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <div style={hint}>
-          {t("Options marked")} <RestartBadge /> {t("only apply when the game launches.")}
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <TextField
-          label={t("Name")}
-          value={nameDraft ?? profile.name}
-          onChange={(event) => setNameDraft(event.currentTarget.value)}
-          onBlur={() => {
-            const name = nameDraft?.trim();
-            if (name && name !== profile.name) patch({ name });
-          }}
-        />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        {scopeGame ? (
-          <GuardedDropdownItem
-            layout="below"
-            label={t("Scope")}
-            description={t(
-              profile.gameId
-                ? "Only shows up in this game and cannot be a mode's default."
-                : "Global: can be used in any game and as a default.",
-            )}
-            rgOptions={[
-              { label: t("Global · all games"), data: "" },
-              { label: t("Only {game}", { game: gameName(data, scopeGame) }), data: scopeGame },
-            ]}
-            selectedOption={profile.gameId || ""}
-            onChange={({ data: appid }) => controller.setProfileScope(profile.id, appid || null)}
+            selectedOption={profile.id}
+            onChange={({ data: id }) => setEditingId(id)}
           />
-        ) : (
-          <div style={hint}>{t("Global. To make it exclusive to a game, edit it with that game running.")}</div>
-        )}
-      </PanelSectionRow>
+        </PanelSectionRow>
+      </PanelSection>
 
-      <Group id="editor.performance" title={t("Performance")}>
+      <PanelSection title={t("Performance")}>
         <PanelSectionRow>
           <SliderField
             label="TDP"
@@ -1022,9 +1098,9 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             </PanelSectionRow>
           )
         )}
-      </Group>
+      </PanelSection>
 
-      <Group id="editor.display" title={t("Display")}>
+      <PanelSection title={t("Display")}>
         <PanelSectionRow>
           <GuardedDropdownItem
             layout="below"
@@ -1060,9 +1136,9 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             />
           </PanelSectionRow>
         )}
-      </Group>
+      </PanelSection>
 
-      <Group id="editor.framegen" title="Frame generation">
+      <PanelSection title={t("Frame generation")}>
         <PanelSectionRow>
           <ToggleField
             label="Lossless Scaling (LSFG)"
@@ -1130,12 +1206,44 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             )}
           </>
         )}
-      </Group>
+      </PanelSection>
 
-      <Group id="editor.modes" title={t("Available in")} defaultOpen={false}>
+      <PanelSection title={t("Name and availability")}>
         <PanelSectionRow>
-          <div style={hint}>
-            {t("Can only be assigned in these modes. Removing a mode clears its assignments there.")}
+          <TextField
+            label={t("Name")}
+            value={nameDraft ?? profile.name}
+            onChange={(event) => setNameDraft(event.currentTarget.value)}
+            onBlur={() => {
+              const name = nameDraft?.trim();
+              if (name && name !== profile.name) patch({ name });
+            }}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          {scopeGame ? (
+            <GuardedDropdownItem
+              layout="below"
+              label={t("Scope")}
+              description={t(
+                profile.gameId
+                  ? "Only shows up in this game and cannot be a mode's default."
+                  : "Global: can be used in any game and as a default.",
+              )}
+              rgOptions={[
+                { label: t("Global · all games"), data: "" },
+                { label: t("Only {game}", { game: gameName(data, scopeGame) }), data: scopeGame },
+              ]}
+              selectedOption={profile.gameId || ""}
+              onChange={({ data: appid }) => controller.setProfileScope(profile.id, appid || null)}
+            />
+          ) : (
+            <div style={hint}>{t("Global. To make it exclusive to a game, edit it with that game running.")}</div>
+          )}
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <div style={{ ...hint, paddingTop: 8 }}>
+            {t("Modes it can be picked in. Turning one off clears its assignments there.")}
           </div>
         </PanelSectionRow>
         {MODES.map((target) => (
@@ -1149,9 +1257,20 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
             />
           </PanelSectionRow>
         ))}
-      </Group>
+      </PanelSection>
 
-      <Group id="editor.manage" title={t("Manage")} defaultOpen={false}>
+      <PanelSection title={t("Manage")}>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            description={t("A code or file with its settings, the device and the measured power draw.")}
+            onClick={() => showModal(<ShareModal profileId={profile.id} />)}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <FaShareAlt /> {t("Share profile")}
+            </span>
+          </ButtonItem>
+        </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem
             layout="below"
@@ -1192,21 +1311,15 @@ function ProfileEditor({ data, mode }: { data: ProfilesData; mode: Mode }) {
         <PanelSectionRow>
           <ButtonItem
             layout="below"
-            description={t("A code or file with its settings, the device and the measured power draw.")}
-            onClick={() => showModal(<ShareModal profileId={profile.id} />)}
+            description={lastGlobal ? t("The last global profile cannot be deleted.") : undefined}
+            onClick={confirmDelete}
+            disabled={lastGlobal}
           >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <FaShareAlt /> {t("Share profile")}
-            </span>
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={confirmDelete} disabled={lastGlobal}>
             {t("Delete profile")}
           </ButtonItem>
         </PanelSectionRow>
-      </Group>
-    </Section>
+      </PanelSection>
+    </>
   );
 }
 
@@ -1341,11 +1454,9 @@ function BatterySection({ data }: { data: ProfilesData }) {
   const [summary, setSummary] = useState<BatterySummary | null>(null);
   const [history, setHistory] = useState<BatteryPoint[]>([]);
   const chartSeconds = state.chartSeconds;
-  // The panel stays mounted (alwaysRender), so only poll while it is shown,
-  // and not while the section is collapsed.
-  const quickAccessVisible = useQuickAccessVisible();
-  const collapsed = !(data.settings.sections?.battery ?? false);
-  const visible = quickAccessVisible && !collapsed;
+  // The panel stays mounted (alwaysRender), so only poll while it is shown;
+  // this page is only mounted while it is the one open.
+  const visible = useQuickAccessVisible();
 
   useEffect(() => {
     if (!visible) return;
@@ -1366,15 +1477,20 @@ function BatterySection({ data }: { data: ProfilesData }) {
     };
   }, [appid, chartSeconds, data.settings.batteryLog, visible]);
 
-  if (!data.settings.batteryLog) return null;
   const battery = summary?.battery;
-  if (!summary || !battery) {
+  if (!data.settings.batteryLog || !summary || !battery) {
     return (
-      <Section id="battery" title={t("System power")} defaultOpen={false}>
+      <PanelSection>
         <PanelSectionRow>
-          <div style={hint}>{summary ? t("No power sensor found.") : t("Reading power…")}</div>
+          <div style={hint}>
+            {!data.settings.batteryLog
+              ? t("Power logging is off. Turn on Log power in Settings to measure.")
+              : summary
+                ? t("No power sensor found.")
+                : t("Reading power…")}
+          </div>
         </PanelSectionRow>
-      </Section>
+      </PanelSection>
     );
   }
 
@@ -1414,8 +1530,9 @@ function BatterySection({ data }: { data: ProfilesData }) {
     );
 
   return (
-    <Section id="battery" title={t("System power")} defaultOpen={false}>
+    <>
       {/* 1. Now: three tiles, then what the current session averages. */}
+      <PanelSection title={t("Now · {where}", { where })}>
       <PanelSectionRow>
         <div style={{ display: "flex", gap: 6 }}>
           <StatTile
@@ -1446,8 +1563,10 @@ function BatterySection({ data }: { data: ProfilesData }) {
         </div>
       </PanelSectionRow>
 
+      </PanelSection>
+
       {/* 2. Over time. */}
-      <Group id="battery.chart" title={t("History")}>
+      <PanelSection title={t("History")}>
         <PanelSectionRow>
           <RangeSelector value={chartSeconds} onChange={(seconds) => controller.setChartSeconds(seconds)} />
         </PanelSectionRow>
@@ -1456,13 +1575,10 @@ function BatterySection({ data }: { data: ProfilesData }) {
             <BatteryChart points={history} seconds={chartSeconds} />
           </div>
         </PanelSectionRow>
-      </Group>
+      </PanelSection>
 
       {/* 3. Compare profiles for this game, lowest draw first. */}
-      <Group
-        id="battery.compare"
-        title={t(onApu ? "Compare profiles · charger (APU)" : "Compare profiles · battery")}
-      >
+      <PanelSection title={t(onApu ? "Compare profiles · charger (APU)" : "Compare profiles · battery")}>
         {entries.length ? (
           entries.map((entry) => (
             <BatteryRow
@@ -1484,7 +1600,6 @@ function BatterySection({ data }: { data: ProfilesData }) {
             </div>
           </PanelSectionRow>
         )}
-      </Group>
 
       {/* 4. Housekeeping. */}
       {entries.length > 0 && (
@@ -1498,7 +1613,8 @@ function BatterySection({ data }: { data: ProfilesData }) {
           </ButtonItem>
         </PanelSectionRow>
       )}
-    </Section>
+      </PanelSection>
+    </>
   );
 }
 
@@ -1517,23 +1633,27 @@ function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const assigned = data.games[appid]?.byMode?.[mode];
   // Global profiles plus the ones that belong to this focused game.
   const available = profilesFor(data, appid, mode);
-  const options = available.map((profile) => ({ label: profileLabel(profile), data: profile.id }));
-  const defaultName = profileName(data, data.defaults[mode]);
-  if (!assigned) options.unshift({ label: t("Default ({name})", { name: defaultName }), data: "" });
+  const options = [
+    // Always offered, so a pinned profile can be unpinned again.
+    { label: t("Default ({name})", { name: profileName(data, data.defaults[mode]) }), data: "" },
+    ...available.map((profile) => ({ label: profileLabel(profile), data: profile.id })),
+  ];
+  // What the game will use: the pinned profile, or the mode's default.
+  const profile = controller.resolveProfile(data, mode, appid);
 
   const check = state.focusedLsfgCheck;
   const fixable = check?.fixable;
   const problem = check?.problem;
 
   return (
-    <Section id="browsing" title={t("Browsing")} defaultOpen={false}>
+    <PanelSection title={t("Selected game")}>
       <PanelSectionRow>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <GameIcon appid={appid} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>{name}</div>
             <div style={{ ...hint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {t("Not launched yet. Tune it before launching.")}
+              {t("Not launched yet: set up its profile before playing.")}
             </div>
           </div>
         </div>
@@ -1549,23 +1669,44 @@ function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
           )}
           rgOptions={options}
           selectedOption={assigned || ""}
-          onChange={async ({ data: id }) => {
-            await controller.tuneGame(appid, mode, id || null);
-          }}
+          onChange={({ data: id }) => controller.assignGame(appid, mode, id || null)}
         />
       </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem
-          layout="below"
-          description={t("Assigns the profile this game would use, and opens its editor.")}
-          onClick={async () => {
-            const profile = controller.resolveProfile(data, mode, appid);
-            if (profile) await controller.tuneGame(appid, mode, profile.id);
-          }}
-        >
-          {t("Tune")}
-        </ButtonItem>
-      </PanelSectionRow>
+      {profile && (
+        <>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              description={t(
+                profile.gameId
+                  ? "Opens “{name}” in the editor."
+                  : "Opens “{name}” in the editor. It is global: changes reach every game that uses it.",
+                { name: profile.name },
+              )}
+              onClick={() => controller.setPage("edit", profile.id)}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <FaSlidersH /> {t("Edit profile")}
+              </span>
+            </ButtonItem>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              description={t("A copy of “{name}” only for {game}, used by it in {mode}. Opens in the editor.", {
+                name: profile.name,
+                game: name,
+                mode: t(MODE_LABELS[mode]),
+              })}
+              onClick={() => controller.cloneForGame(appid, mode)}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <FaClone /> {t("Clone profile for this game")}
+              </span>
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
+      )}
       {fixable && (
         <PanelSectionRow>
           <ButtonItem
@@ -1612,18 +1753,26 @@ function Browsing({ data, mode }: { data: ProfilesData; mode: Mode }) {
           </PanelSectionRow>
         </>
       )}
-    </Section>
+    </PanelSection>
   );
 }
 
 function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
   const state = useController();
   const appid = state.gameId || "default";
-  if (appid === "default") return null;
+  if (appid === "default") {
+    return (
+      <PanelSection>
+        <PanelSectionRow>
+          <div style={hint}>{t("No game running. Start one to pick its profile for each mode.")}</div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  }
   const game = data.games[appid];
 
   return (
-    <Section id="game" title={t("This game per mode")}>
+    <PanelSection title={state.gameName || appid}>
       {MODES.map((target) => (
         <PanelSectionRow key={target}>
           <GuardedDropdownItem
@@ -1633,7 +1782,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
             description={target === mode ? t("Current mode") : undefined}
             rgOptions={[
               { label: t("Default ({name})", { name: profileName(data, data.defaults[target]) }), data: "" },
-              // Only profiles available in this mode ("Available in"): global or this game's.
+              // Only profiles available in this mode ("Name and availability"): global or this game's.
               ...profilesFor(data, appid, target).map((profile) => ({ label: profileLabel(profile), data: profile.id })),
             ]}
             selectedOption={game?.byMode?.[target] || ""}
@@ -1644,7 +1793,7 @@ function GameAssignments({ data, mode }: { data: ProfilesData; mode: Mode }) {
           />
         </PanelSectionRow>
       ))}
-    </Section>
+    </PanelSection>
   );
 }
 
@@ -1693,7 +1842,7 @@ function ShareNote({ text }: { text: string }) {
         marginTop: 8,
         padding: "8px 10px",
         borderRadius: 4,
-        borderLeft: "3px solid #1a9fff",
+        border: "1px solid rgba(26, 159, 255, 0.45)",
         background: "rgba(26, 159, 255, 0.10)",
         fontSize: 14,
         lineHeight: 1.4,
@@ -2038,7 +2187,14 @@ function VoteButtons({ issue, onLeave }: { issue: number; onLeave?: () => void }
           onLeave?.();
         }}
       >
-        {votes ? `${t("Vote on GitHub")} (👍 ${votes.up} · 👎 ${votes.down})` : t("Vote on GitHub")}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {t("Vote on GitHub")}
+          {votes && (
+            <>
+              <FaThumbsUp size={12} /> {votes.up} <FaThumbsDown size={12} /> {votes.down}
+            </>
+          )}
+        </span>
       </DialogButton>
     );
   }
@@ -2054,10 +2210,18 @@ function VoteButtons({ issue, onLeave }: { issue: number; onLeave?: () => void }
   return (
     <>
       <DialogButton style={{ flex: 1, ...chosen("+1") }} disabled={busy} onClick={() => cast("+1")}>
-        👍 {votes.up}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <FaThumbsUp /> {votes.up}
+        </span>
       </DialogButton>
       <DialogButton style={{ flex: 1, ...chosen("-1") }} disabled={busy} onClick={() => cast("-1")}>
-        {failed ? t("Could not vote") : `👎 ${votes.down}`}
+        {failed ? (
+          t("Could not vote")
+        ) : (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <FaThumbsDown /> {votes.down}
+          </span>
+        )}
       </DialogButton>
     </>
   );
@@ -2092,8 +2256,8 @@ function ShareRow({
   const description = [
     share.notes && `“${share.notes.length > 60 ? `${share.notes.slice(0, 57)}…` : share.notes}”`,
     !hideGame && share.game?.name,
-    Boolean(votes) && (votes! > 0 ? `👍 ${votes}` : `👎 ${-votes!}`),
-    share.device && (same ? `${share.device.name} ✓` : share.device.name),
+    Boolean(votes) && t("score {score}", { score: votes! > 0 ? `+${votes}` : `−${-votes!}` }),
+    share.device && (same ? t("{device}, like yours", { device: share.device.name }) : share.device.name),
     watts && `${watts.toFixed(1)} W`,
     runtime !== null && t("{time} in total", { time: formatDuration(runtime) }),
     left !== null && t("{time} left", { time: formatDuration(left) }),
@@ -2257,7 +2421,6 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
   const [loading, setLoading] = useState(false);
   const [shown, setShown] = useState(CATALOG_FIRST_PAGE);
   const [query, setQuery] = useState("");
-  const [open] = useSectionOpen("shared.catalog", true);
   const appid = running || picked?.appid || null;
 
   const load = async (refresh = false) => {
@@ -2272,8 +2435,8 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
   useEffect(() => {
     setProfiles(null);
     setShown(CATALOG_FIRST_PAGE);
-    if (open) load();
-  }, [open, appid]);
+    load();
+  }, [appid]);
 
   const result = appid ? profiles : games;
   const ranked = profiles?.ok ? rankCatalog(profiles.profiles, device, state.mode?.mode ?? null) : [];
@@ -2301,7 +2464,7 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
   );
 
   return (
-    <Group id="shared.catalog" title={t("Community catalog")}>
+    <PanelSection title={t("Community catalog")}>
       {picked && !running && (
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => setPicked(null)}>
@@ -2398,7 +2561,7 @@ function CatalogGroup({ device, nowWh }: { device: DeviceInfo | null; nowWh: num
           {t("Refresh catalog")}
         </ButtonItem>
       </PanelSectionRow>
-    </Group>
+    </PanelSection>
   );
 }
 
@@ -2411,12 +2574,11 @@ function SharedSection() {
   const [files, setFiles] = useState<{ dir: string; files: Array<{ file: string; share?: SharedProfile; error?: string }> } | null>(
     null,
   );
-  const [open] = useSectionOpen("shared", false);
 
   const refreshFiles = () => controller.listShareFiles().then(setFiles).catch(() => setFiles(null));
   useEffect(() => {
-    if (open && visible) refreshFiles();
-  }, [open, visible]);
+    if (visible) refreshFiles();
+  }, [visible]);
 
   const preview = async (text: string) => {
     const answer = await controller.decodeShare(text);
@@ -2438,9 +2600,9 @@ function SharedSection() {
   };
 
   return (
-    <Section id="shared" title={t("Shared profiles")} defaultOpen={false}>
+    <>
       <CatalogGroup device={device} nowWh={nowWh} />
-      <Group id="shared.code" title={t("Import code")}>
+      <PanelSection title={t("Import a code")}>
         <PanelSectionRow>
           <TextField
             label={t("Code")}
@@ -2464,8 +2626,8 @@ function SharedSection() {
             {t("Paste from clipboard")}
           </ButtonItem>
         </PanelSectionRow>
-      </Group>
-      <Group id="shared.files" title={t("Files")} defaultOpen={false}>
+      </PanelSection>
+      <PanelSection title={t("Files")}>
         {files?.files.length ? (
           files.files.map((entry) =>
             entry.share ? (
@@ -2488,8 +2650,8 @@ function SharedSection() {
             {t("Refresh list")}
           </ButtonItem>
         </PanelSectionRow>
-      </Group>
-    </Section>
+      </PanelSection>
+    </>
   );
 }
 
@@ -2499,7 +2661,7 @@ function GithubSettings() {
   if (!githubConfigured()) return null;
   const auth = state.github;
   return (
-    <Group id="settings.github" title="GitHub" defaultOpen={false}>
+    <PanelSection title="GitHub">
       {auth.status === "connected" && (
         <PanelSectionRow>
           <ButtonItem
@@ -2556,7 +2718,7 @@ function GithubSettings() {
           </PanelSectionRow>
         </>
       )}
-    </Group>
+    </PanelSection>
   );
 }
 
@@ -2572,38 +2734,61 @@ function Content() {
     );
   }
   const mode = state.mode.mode;
+  const data = state.data;
 
+  switch (state.page) {
+    case "edit":
+      return (
+        <SubPage page="edit">
+          <ProfileEditor data={data} mode={mode} />
+        </SubPage>
+      );
+    case "game":
+      return (
+        <SubPage page="game">
+          <GameAssignments data={data} mode={mode} />
+        </SubPage>
+      );
+    case "power":
+      return (
+        <SubPage page="power">
+          <BatterySection data={data} />
+        </SubPage>
+      );
+    case "shared":
+      return (
+        <SubPage page="shared">
+          <SharedSection />
+        </SubPage>
+      );
+    case "settings":
+      return (
+        <SubPage page="settings">
+          <SettingsPage data={data} />
+        </SubPage>
+      );
+    default:
+      return <Home data={data} mode={mode} />;
+  }
+}
+
+function SettingsPage({ data }: { data: ProfilesData }) {
   return (
     <>
-      <Status data={state.data} mode={mode} />
-      <Browsing data={state.data} mode={mode} />
-      <QuickSwitch data={state.data} mode={mode} />
-      <GameAssignments data={state.data} mode={mode} />
-      <ProfileEditor data={state.data} mode={mode} />
-      <BatterySection data={state.data} />
-      <SharedSection />
-      <Section id="settings" title={t("Settings")} defaultOpen={false}>
+      <PanelSection title={t("General")}>
         <PanelSectionRow>
           <GuardedDropdownItem
             label={t("Language")}
             rgOptions={LANGUAGES.map((language) => ({ label: language.label, data: language.value }))}
-            selectedOption={state.data.settings.language}
+            selectedOption={data.settings.language}
             onChange={({ data: language }) => controller.setLanguage(language as Language)}
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField
-            label={t("Expert mode")}
-            description={t("Advanced SimpleDeckyTDP and LSFG options.")}
-            checked={state.data.settings.viewMode === "expert"}
-            onChange={(enabled) => controller.setViewMode(enabled ? "expert" : "basic")}
           />
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
             label={t("Apply automatically")}
             description={t("When the mode (battery, AC, dock) or the game changes.")}
-            checked={state.data.settings.autoApply}
+            checked={data.settings.autoApply}
             onChange={(enabled) => controller.setAutoApply(enabled)}
           />
         </PanelSectionRow>
@@ -2611,13 +2796,21 @@ function Content() {
           <ToggleField
             label={t("Log power")}
             description={t("Measures power per game and profile, on battery and on the charger, to compare them.")}
-            checked={state.data.settings.batteryLog}
+            checked={data.settings.batteryLog}
             onChange={(enabled) => controller.setBatteryLog(enabled)}
           />
         </PanelSectionRow>
-        <GithubSettings />
-        <CompatSection />
-      </Section>
+        <PanelSectionRow>
+          <ToggleField
+            label={t("Expert mode")}
+            description={t("Adds advanced SimpleDeckyTDP and LSFG options to the editor.")}
+            checked={data.settings.viewMode === "expert"}
+            onChange={(enabled) => controller.setViewMode(enabled ? "expert" : "basic")}
+          />
+        </PanelSectionRow>
+      </PanelSection>
+      <GithubSettings />
+      <CompatSection />
     </>
   );
 }

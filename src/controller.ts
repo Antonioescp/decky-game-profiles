@@ -6,6 +6,7 @@ import { addEventListener, callable, fetchNoCors, removeEventListener, toaster }
 import { Router } from "@decky/ui";
 import * as steam from "./steamSetting";
 import type {
+  Page,
   ControllerState,
   GameEntry,
   Mode,
@@ -181,6 +182,8 @@ class Controller {
     lastNotes: [],
     lsfgCheck: null,
     editor: { profileId: null },
+    page: "home",
+    previousPage: null,
     chartSeconds: 3600,
     compat: [],
     busy: false,
@@ -205,6 +208,13 @@ class Controller {
 
   setEditor(patch: Partial<ControllerState["editor"]>) {
     this.set({ editor: { ...this.state.editor, ...patch } });
+  }
+
+  /** Show a panel page; the editor opens on the active profile unless told otherwise. */
+  setPage(page: Page, editProfileId?: string | null) {
+    if (page === this.state.page && editProfileId === undefined) return;
+    const editor = page === "edit" && editProfileId !== undefined ? { profileId: editProfileId } : this.state.editor;
+    this.set({ page, previousPage: this.state.page, editor });
   }
 
   private set(patch: Partial<ControllerState>) {
@@ -300,6 +310,18 @@ class Controller {
     } catch {
       return "default";
     }
+  }
+
+  /**
+   * Display name for `appid`: the one saved, else the focused game page's
+   * or the running game's when it is one of those, else the appid.
+   */
+  private nameForGame(appid: string): string {
+    const saved = this.state.data?.games[appid]?.name;
+    if (saved) return saved;
+    if (appid === this.state.focusedGameId && this.state.focusedGameName) return this.state.focusedGameName;
+    if (appid === this.state.gameId) return this.currentGameName();
+    return appid;
   }
 
   private currentGameName(): string {
@@ -590,7 +612,7 @@ class Controller {
   /**
    * Game assignment -> mode default -> any global profile available in the
    * mode. An assignment or default pointing at a profile not available in
-   * `mode` ("Available in") or belonging to another game is skipped.
+   * `mode` ("Name and availability") or belonging to another game is skipped.
    */
   resolveProfile(data: ProfilesData, mode: Mode, appid: string): Profile | null {
     const available = (id: string | undefined) =>
@@ -1023,12 +1045,9 @@ class Controller {
     if (enabled) this.requestApply("settings");
   }
 
-  /** Switching to expert opens "Settings" so the toggle just used stays in view. */
   async setViewMode(viewMode: ViewMode) {
     if (!this.state.data) return;
-    const settings = this.state.data.settings;
-    const sections = viewMode === "expert" ? { ...settings.sections, settings: true } : settings.sections;
-    await this.commit({ ...this.state.data, settings: { ...settings, viewMode, sections } });
+    await this.commit({ ...this.state.data, settings: { ...this.state.data.settings, viewMode } });
   }
 
   /**
@@ -1048,14 +1067,6 @@ class Controller {
     this.refreshLsfgCheck();
   }
 
-  async setSectionOpen(id: string, open: boolean) {
-    if (!this.state.data) return;
-    const settings = this.state.data.settings;
-    await this.commit({
-      ...this.state.data,
-      settings: { ...settings, sections: { ...settings.sections, [id]: open } },
-    });
-  }
 
   async setBatteryLog(enabled: boolean) {
     if (!this.state.data) return;
@@ -1093,7 +1104,7 @@ class Controller {
     let data = this.state.data;
     const profiles = data.profiles.map((profile) => (profile.id === id ? { ...profile, ...patch } : profile));
 
-    // Modes removed from "Available in": drop this profile's game assignments
+    // Modes removed from "Name and availability": drop this profile's game assignments
     // in those modes and hand their defaults to another profile available there.
     const before = data.profiles.find((profile) => profile.id === id);
     const removed = patch.modes && before ? before.modes.filter((mode) => !patch.modes!.includes(mode)) : [];
@@ -1381,7 +1392,7 @@ class Controller {
     const data = this.state.data;
     if (!data) return;
     const base = this.resolveProfile(data, mode, appid) || data.profiles[0];
-    const gameName = data.games[appid]?.name || this.currentGameName() || appid;
+    const gameName = this.nameForGame(appid);
     const profile: Profile = {
       ...structuredClone(base),
       id: makeId(),
@@ -1480,28 +1491,25 @@ class Controller {
   async assignGame(appid: string, mode: Mode, id: string | null, apply = false) {
     if (!this.state.data) return;
     const games = { ...this.state.data.games };
-    const existing = games[appid] || { name: this.currentGameName(), byMode: {} };
+    const name = this.nameForGame(appid);
+    const existing = games[appid] || { name, byMode: {} };
     const byMode = { ...existing.byMode };
     if (id) byMode[mode] = id;
     else delete byMode[mode];
-    games[appid] = { ...existing, name: existing.name || this.currentGameName(), byMode };
+    games[appid] = { ...existing, name: existing.name || name, byMode };
     await this.commit({ ...this.state.data, games });
     this.lastKey = "";
     if (apply) this.requestApply("settings");
   }
 
   /**
-   * Tune the game page focused in Big Picture: assign an existing profile to
-   * it in the current mode (the assignment takes effect when the game
-   * launches), then open its editor so the profile can be tuned. No apply
-   * here: the game is not running yet.
+   * For the game page focused in Big Picture: a copy of the profile it would
+   * use in `mode`, only for that game and assigned to it there, opened in the
+   * editor. No apply here: the game is not running yet.
    */
-  async tuneGame(appid: string, mode: Mode, id: string | null) {
-    if (!this.state.data || !id) return;
-    await this.assignGame(appid, mode, id);
-    this.setEditor({ profileId: id });
-    await this.setSectionOpen("editor", true);
-    this.lastKey = "";
+  async cloneForGame(appid: string, mode: Mode) {
+    const id = await this.createGameProfile(appid, mode);
+    if (id) this.setPage("edit", id);
   }
 }
 

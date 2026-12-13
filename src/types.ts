@@ -83,11 +83,11 @@ export interface ProfilesData {
   settings: {
     autoApply: boolean;
     batteryLog: boolean;
-    /** "basic": the flat panel; "expert": collapsible sections + advanced options. */
+    /** "expert" adds the advanced SimpleDeckyTDP and LSFG options to the editor. */
     viewMode: ViewMode;
     /** UI language; unset until the first run picks Steam's. */
     language?: "es" | "en";
-    /** Expert mode: open/closed state per collapsible section or group id. */
+    /** Open/closed state of the old collapsible sections; kept so saved data still validates. */
     sections: Record<string, boolean>;
   };
   state: { lastApplied: string | null; lastResult: string };
@@ -122,6 +122,9 @@ export interface TdpLimits {
   firmware: { min: number; max: number } | null;
 }
 
+/** The panel's pages: home (status + quick switch) and the sub-pages it links to. */
+export type Page = "home" | "edit" | "game" | "power" | "shared" | "settings";
+
 export interface ControllerState {
   data: ProfilesData | null;
   mode: ModeState | null;
@@ -140,6 +143,12 @@ export interface ControllerState {
   tdpCaps: TdpCapabilities | null;
   lsfgCheck: LsfgCheck | null;
   editor: EditorState;
+  /**
+   * Panel page shown, and the one it came back from (to focus its link).
+   * Kept here for the same reason as the editor: the panel remounts.
+   */
+  page: Page;
+  previousPage: Page | null;
   /** Time window of the battery chart, in seconds. */
   chartSeconds: number;
   /** Last compatibility check of Decky Loader and the integrated plugins. */

@@ -78,14 +78,10 @@ const ES: Record<string, string> = {
     "{names} no son compatibles: esa parte de los perfiles no se aplica. Detalles en Ajustes → Compatibilidad.",
 
   // Browsing (focused game page)
-  Browsing: "Estás viendo",
-  "Not launched yet. Tune it before launching.":
-    "Sin lanzar todavía. Afínalo antes de lanzarlo.",
+  "Not launched yet: set up its profile before playing.":
+    "Aún no se ha iniciado: prepara su perfil antes de jugar.",
   "Assigned to this game. Takes effect when it launches.":
     "Asignado a este juego. Se aplica al lanzarlo.",
-  Tune: "Afinar",
-  "Assigns the profile this game would use, and opens its editor.":
-    "Asigna el perfil que este juego usaría y abre su editor.",
   "LSFG ready for this game: the launch option is set up.":
     "LSFG listo para este juego: la opción de lanzamiento está configurada.",
 
@@ -122,7 +118,6 @@ const ES: Record<string, string> = {
     "Es el único perfil global: crea otro antes de hacerlo exclusivo.",
 
   // Profile switch
-  Profile: "Perfil",
   "Default ({name})": "Predeterminado ({name})",
   "For this game in {mode}": "Para este juego en {mode}",
   "Default in {mode}": "Predeterminado en {mode}",
@@ -132,13 +127,9 @@ const ES: Record<string, string> = {
   "Used by games without their own profile for this mode.": "Se usa en juegos sin perfil propio para este modo.",
   "Applying…": "Aplicando…",
   "Apply now": "Aplicar ahora",
-  "This game per mode": "Este juego por modo",
   "Current mode": "Modo actual",
 
   // Profile editor
-  "Edit profile": "Editar perfil",
-  "Active now: changes apply immediately.": "Activo ahora: los cambios se aplican al momento.",
-  active: "activo",
   "this game only": "solo este juego",
   "Only for {game}": "Solo para {game}",
   "not assigned": "sin asignar",
@@ -148,8 +139,6 @@ const ES: Record<string, string> = {
   "In use: {parts}": "En uso: {parts}",
   "Not used yet": "Sin usar todavía",
   Restart: "Reinicio",
-  "Options marked": "Las opciones con",
-  "only apply when the game launches.": "solo se aplican al lanzar el juego.",
   Name: "Nombre",
   Scope: "Ámbito",
   "Only shows up in this game and cannot be a mode's default.":
@@ -184,9 +173,6 @@ const ES: Record<string, string> = {
   "Base FPS limit": "Límite de FPS base",
   "Before the multiplier. DirectX games only; applied when the game launches.":
     "Antes del multiplicador. Solo juegos DirectX; se aplica al lanzar el juego.",
-  "Available in": "Disponible en",
-  "Can only be assigned in these modes. Removing a mode clears its assignments there.":
-    "Solo se puede asignar en estos modos. Al quitar un modo se borran sus asignaciones en él.",
   Manage: "Gestionar",
   "Duplicate profile": "Duplicar perfil",
   "New global profile for {mode}": "Nuevo perfil global para {mode}",
@@ -271,7 +257,6 @@ const ES: Record<string, string> = {
   Settings: "Ajustes",
   Language: "Idioma",
   "Expert mode": "Modo experto",
-  "Advanced SimpleDeckyTDP and LSFG options.": "Opciones avanzadas de SimpleDeckyTDP y LSFG.",
   "Apply automatically": "Aplicar automáticamente",
   "When the mode (battery, AC, dock) or the game changes.": "Al cambiar de modo (batería, AC, dock) o de juego.",
   "Log power": "Registrar consumo",
@@ -349,7 +334,6 @@ const ES: Record<string, string> = {
   "Could not read the clipboard: paste the code in the field.":
     "No se pudo leer el portapapeles: pega el código en el campo.",
   "Shared profiles": "Perfiles compartidos",
-  "Import code": "Importar código",
   "Starts with GP1.": "Empieza por GP1.",
   "View profile": "Ver perfil",
   "Paste from clipboard": "Pegar del portapapeles",
@@ -435,5 +419,39 @@ const ES: Record<string, string> = {
   "The catalog uses a newer format: update the plugin.": "El catálogo usa un formato más nuevo: actualiza el plugin.",
   "Invalid game.": "Juego no válido.",
   "Offline and no saved copy of the catalog.": "Sin conexión y sin copia guardada del catálogo.",
+  "Edit profile": "Editar perfil",
+  "Clone profile for this game": "Clonar perfil para este juego",
+  "Opens “{name}” in the editor.": "Abre «{name}» en el editor.",
+  "Opens “{name}” in the editor. It is global: changes reach every game that uses it.": "Abre «{name}» en el editor. Es global: los cambios llegan a todos los juegos que lo usan.",
+  "A copy of “{name}” only for {game}, used by it in {mode}. Opens in the editor.": "Una copia de «{name}» solo para {game}, que la usará en {mode}. Se abre en el editor.",
+  // Panel pages and navigation.
+  "Adds advanced SimpleDeckyTDP and LSFG options to the editor.": "Añade al editor las opciones avanzadas de SimpleDeckyTDP y LSFG.",
+  "Automatic apply is off: profiles apply only from here.": "La aplicación automática está desactivada: los perfiles solo se aplican desde aquí.",
+  "Applies automatically": "Se aplica automáticamente",
+  "Automatic apply off": "Aplicación automática desactivada",
+  "Back": "Atrás",
+  "Community catalog, codes and files": "Catálogo de la comunidad, códigos y archivos",
+  "Edit profiles": "Editar perfiles",
+  "Frame generation": "Generación de fotogramas",
+  "General": "General",
+  "Import a code": "Importar un código",
+  "In use now: changes apply immediately.": "En uso ahora: los cambios se aplican al instante.",
+  "Its profile on battery, plugged in and docked": "Su perfil con batería, conectado y en dock",
+  "Live draw, history and profiles compared": "Consumo en vivo, historial y comparación de perfiles",
+  "Modes it can be picked in. Turning one off clears its assignments there.": "Modos en los que se puede elegir. Desactivar uno quita sus asignaciones en ese modo.",
+  "Name and availability": "Nombre y disponibilidad",
+  "No game running. Start one to pick its profile for each mode.": "No hay ningún juego en marcha. Inicia uno para elegir su perfil en cada modo.",
+  "Now · {where}": "Ahora · {where}",
+  "On launch": "Al iniciar",
+  "Power logging is off. Turn on Log power in Settings to measure.": "El registro de energía está desactivado. Activa «Registrar consumo» en Ajustes para medir.",
+  "Profile in use": "Perfil en uso",
+  "Profile to edit": "Perfil a editar",
+  "Selected game": "Juego seleccionado",
+  "TDP, display, frame generation; create and share": "TDP, pantalla y generación de fotogramas; crear y compartir",
+  "The last global profile cannot be deleted.": "No se puede borrar el último perfil global.",
+  "This game in each mode": "Este juego en cada modo",
+  "in use": "en uso",
+  "score {score}": "puntuación {score}",
+  "{device}, like yours": "{device}, como el tuyo",
 };
 

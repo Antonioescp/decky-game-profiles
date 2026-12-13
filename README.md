@@ -17,14 +17,15 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 
 ## Features
 
+- **Panel:** the home page shows what is applied, the profile in use and *Apply now*. Rows below open the other pages: *Edit profiles*, *This game in each mode* (with a game running), *System power*, *Shared profiles* and *Settings*. Each page has a back button, and B also goes back.
 - **Modes:** docked (an external display is connected) takes precedence over plugged in (AC), which takes precedence over battery. Changes are debounced for 2 s.
 - **Profiles:**
   - A profile is **global** (any game, and usable as a mode's default) or **exclusive** to one game.
   - Each game can pick its own profile for each mode; otherwise the mode's default is used.
-- **Browsing:** while a game page is focused in Big Picture, a *Browsing* section appears: pin the profile this game will use, open its editor to tune it before launching, and add or remove the `~/lsfg` launch option for Lossless Scaling.
+- **Selected game:** while a game page is focused in Big Picture, a *Selected game* section appears on the home page: pin the profile this game will use, open that profile in the editor, clone it into a profile only for this game, and add or remove the `~/lsfg` launch option for Lossless Scaling.
 - **Applying:** the plugin applies the profile when it loads, when the mode or the game changes, and when you press *Apply now*. *Apply automatically* in *Settings* turns off the automatic part.
 - **Status:**
-  - Colored chips show what was applied: green when applied, yellow when a feature is off, red when a step failed.
+  - Chips show what was applied: green when applied, grey when a feature is off (dashed when skipped), red when a step failed.
   - Below them, the active profile's runtime: on a full charge, and with the charge left now.
 - **System power:** the backend samples power every 10 s and adds it up per game and profile:
   - On battery it records the whole system's draw.
@@ -38,7 +39,7 @@ It switches automatically by mode (**battery**, **plugged in**, **docked**) and 
 
 <img src="docs/import.png" alt="Import preview of a shared profile" width="560">
 
-*Edit profile → Manage → Share profile* exports a profile with:
+*Edit profiles → Manage → Share profile* exports a profile with:
 
 - its settings;
 - its game;
